@@ -63,7 +63,10 @@ describe('the routine registry', () => {
 
   it('ships the pelvic tilt corrective as posted: six moves, the thrust the one that is loaded', () => {
     const r = FLEX_ROUTINES.pelvic_tilt
-    expect(r.weeklyDays).toBe(6)
+    expect(r.weeklyDays).toEqual([
+      { from: '2026-11-23', days: 4 },
+      { from: '2026-11-30', days: 5 },
+    ])
     const moves = r.blocks.flatMap((b) => b.exercises)
     expect(moves.map((e) => [e.key, e.maxSets, e.holdSec ?? e.reps, !!e.perSide])).toEqual([
       ['lying_pelvic_tilt', 1, 10, false],

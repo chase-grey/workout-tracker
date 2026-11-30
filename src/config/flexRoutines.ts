@@ -42,17 +42,17 @@ export type FlexRoutine = {
   burstShots?: boolean
   /**
    * A corrective done most days rather than a skill trained in turn: the days a
-   * week it's owed. It stands outside the rotation the other routines take
-   * turns in (see lib/dailyRoutine), and is what Today marks as up next until
-   * the day's is done.
+   * week it's owed, and the day each number took effect, oldest first. It
+   * stands outside the rotation the other routines take turns in (see
+   * lib/dailyRoutine), and is what Today marks as up next until the day's is
+   * done.
+   *
+   * The week's stretch goal is held to the number in force that week (see
+   * weeklyStreak.weeklyGoalsFor): an entry holds from the week its `from` falls
+   * in, no week before the first is re-scored, and changing the number adds an
+   * entry rather than rewriting the weeks already lived.
    */
-  weeklyDays?: number
-  /**
-   * The first day those days were owed. The week's stretch goal is held to them
-   * from the week this falls in (see weeklyStreak.weeklyGoalsFor), and no week
-   * before it is re-scored.
-   */
-  weeklyDaysFrom?: string
+  weeklyDays?: readonly { from: string; days: number }[]
 }
 
 /**
@@ -548,8 +548,12 @@ export const FLEX_ROUTINES: Record<FlexRoutineKey, FlexRoutine> = {
     // posture is what you stand in unprompted, so there is no warm one.
     coldShots: ['pelvic-tilt'],
     warmShots: [],
-    weeklyDays: 6,
-    weeklyDaysFrom: '2026-11-23',
+    // It arrived asking for six. The owner settled on five from the week of
+    // 2026-11-30, and had the one week six covered judged at four.
+    weeklyDays: [
+      { from: '2026-11-23', days: 4 },
+      { from: '2026-11-30', days: 5 },
+    ],
   },
 }
 
