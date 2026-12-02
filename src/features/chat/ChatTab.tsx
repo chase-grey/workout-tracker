@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { composerHeight, maxComposerLines } from '../../lib/composerLines'
 import { holdUpdates } from '../../lib/version'
 import { useData } from '../../store/DataContext'
 import { buildSystemPrompt, reportToggleLabel, type CoachSkills } from '../../lib/chatPrompt'
@@ -488,6 +489,22 @@ export function ChatTab({
   // A reload would close the chat being read back.
   useEffect(() => (showPast ? holdUpdates() : undefined), [showPast])
   const [input, setInput] = useState('')
+  // The composer grows with what is typed, up to a cap the screen's height
+  // sets (lib/composerLines), then scrolls inside itself. Measured before
+  // paint, so a sent message drops it back to one line without a flicker.
+  const composerRef = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const field = composerRef.current
+    if (!field) return
+    const style = getComputedStyle(field)
+    const lineHeight = parseFloat(style.lineHeight) || 24
+    const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+    const lines = maxComposerLines(window.screen?.height ?? 0)
+    field.style.height = 'auto'
+    const height = composerHeight(field.scrollHeight, lineHeight, padding, lines)
+    field.style.height = `${height}px`
+    field.style.overflowY = field.scrollHeight > height + 1 ? 'auto' : 'hidden'
+  }, [input, showPast])
   const [loading, setLoading] = useState(false)
   // A reload would cut off an answer that is still arriving.
   useEffect(() => (loading ? holdUpdates() : undefined), [loading])
@@ -1029,12 +1046,19 @@ export function ChatTab({
             {answerError && <p className="mt-1 text-sm text-red-400">{answerError}</p>}
           </div>
         )}
-        <div className="flex gap-2">
-          <input
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={composerRef}
+            rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void send()
+              // Enter still sends; shift+enter starts a new line. A key that
+              // lands mid-composition is the keyboard finishing a word.
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                void send()
+              }
             }}
             // Start making room the moment the field is reached for. A tap as
             // well as a focus: the back button puts the keyboard away without
@@ -1056,8 +1080,11 @@ export function ChatTab({
 
                px-2, matching the bar's own 0.5rem: the text starts the same
                distance in from the field's edge as the field sits from the
-               bar's, so the inset reads as one measure all the way out. */
-            className="min-h-[44px] flex-1 rounded-xl bg-surface px-2 text-base ring-2 ring-border focus:outline-none focus:ring-accent"
+               bar's, so the inset reads as one measure all the way out.
+
+               py-2.5 with a 24px line is the old 44px for one line; the
+               height past that is set from what is typed (composerRef). */
+            className="block min-h-[44px] flex-1 resize-none overflow-hidden rounded-xl bg-surface px-2 py-2.5 text-base leading-6 ring-2 ring-border focus:outline-none focus:ring-accent"
           />
           <button
             onClick={() => void send()}
