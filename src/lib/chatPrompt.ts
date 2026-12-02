@@ -204,8 +204,8 @@ function renderTools(skills: CoachSkills, owner: boolean): string[] {
   if (skills.issues) {
     uses.push(
       owner
-        ? 'report_issue to file a bug or feature request about the app as a GitHub issue (call it whenever the user reports a problem or asks to file something, including test reports, then confirm the issue number back to them)'
-        : 'send_feedback to pass a bug report or feature request about the app on to its developer (call it whenever the user reports a problem or asks for a change to the app, then tell them it was sent — there is no issue number or link to give)',
+        ? 'report_issue to file a bug or feature request about the app as a GitHub issue (call it whenever the user reports a problem or asks to file something, including test reports; the report waits on a card until they approve it, and the issue number appears in the thread once they do)'
+        : 'send_feedback to pass a bug report or feature request about the app on to its developer (call it whenever the user reports a problem or asks for a change to the app; it waits on a card until they approve it, and there is no issue number or link to give)',
     )
   }
 
@@ -250,9 +250,10 @@ function renderTools(skills: CoachSkills, owner: boolean): string[] {
   const proposing = [
     ...(skills.planEdits ? ['update_plan', 'update_flex_routine'] : []),
     'flag_discomfort',
+    ...(skills.issues ? [report] : []),
   ]
   lines.push(
-    `Calling ${andList(proposing)} only proposes a change. The user has to approve it in the app before anything is saved, so say what you have proposed and that it is waiting on them — never report an edit as done.`,
+    `Calling ${andList(proposing)} only proposes a change. The user has to approve it in the app before anything is saved or sent, so say what you have proposed and that it is waiting on them — never report an edit as done or a report as filed.`,
     ``,
   )
 

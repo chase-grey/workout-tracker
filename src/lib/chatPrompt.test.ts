@@ -106,6 +106,15 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('never report an edit as done')
   })
 
+  // Issue #55: a report waits on a card like an edit does, so the coach must
+  // not say it was filed before the user approves it.
+  it('tells the coach a report waits on approval too', () => {
+    const paragraph = prompt.split('\n').find((l) => l.includes('only proposes a change')) ?? ''
+    expect(paragraph).toContain('report_issue')
+    expect(paragraph).toContain('never report an edit as done or a report as filed')
+    expect(prompt).not.toContain('confirm the issue number back')
+  })
+
   // The coach answered a sore-knee report by telling the user to reduce the
   // weight, and the user's next message was "don't make a change based on this".
   // A twinge gets recorded, not programmed around.
