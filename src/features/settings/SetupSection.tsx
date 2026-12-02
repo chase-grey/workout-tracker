@@ -198,7 +198,7 @@ export function RestartAccount() {
  * conversation the companion's plan-change format doesn't hold.
  */
 export function PasteCoachSection() {
-  const { settings, plan, workouts, bodyWeights, streaks, cardioEntries } = useData()
+  const { settings, plan, workouts, bodyWeights, measurements, streaks, cardioEntries } = useData()
   const [copied, setCopied] = useState(false)
   if (!pastesToAi(settings)) return null
 
@@ -211,6 +211,7 @@ export function PasteCoachSection() {
         plan,
         workouts,
         bodyWeights,
+        measurements,
         streaks,
         skills: { planEdits: false, issues: false },
         profile: settings.profile,

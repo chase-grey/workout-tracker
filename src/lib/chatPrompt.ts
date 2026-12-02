@@ -17,6 +17,7 @@ import {
 import type { CardioEntry } from './cardio'
 import { circuitRounds, circuitTitle, dayEntries, roundsLabel } from './circuitEntry'
 import { describeCardioPlan, planActive, type CardioPlan } from './cardioPlan'
+import { bodyFatSeries, type MeasurementEntry } from './bodyComp'
 
 /** Format one set as "weightxreps" (e.g. "135x8"), or "BWxreps" when weight is blank. */
 function formatSet(row: WorkoutRow): string {
@@ -276,6 +277,23 @@ function renderBodyWeights(entries: BodyWeightEntry[]): string {
     .join('\n')
 }
 
+/**
+ * Render body fat readings within the window as a "date: N%" list. Readings
+ * are sparse (a scale or a DEXA now and then), so with none in the window the
+ * newest older one is still named rather than leaving the coach to say it has
+ * no body fat data at all (issue #57).
+ */
+function renderBodyFat(entries: MeasurementEntry[], inWindow: (date: string) => boolean): string {
+  const series = bodyFatSeries(entries)
+  if (series.length === 0) return '(no body fat readings logged)'
+  const recent = series.filter((p) => inWindow(p.date))
+  if (recent.length === 0) {
+    const last = series[series.length - 1]
+    return `(none in this window; the latest reading was ${last.value}% on ${last.date})`
+  }
+  return recent.map((p) => `${p.date}: ${p.value}%`).join('\n')
+}
+
 /** The "about this person" block, for anyone who isn't the owner. */
 function renderAboutPerson(profile: Profile, today: Date, heightIn: number | undefined): string[] {
   const lines = [`## About this person`]
@@ -335,8 +353,8 @@ function isFreshStarter(plan: Plan, profile: Profile): boolean {
 
 /**
  * Build the system prompt that gives the assistant the user's training context.
- * Pure — no I/O. Includes the user's live plan, last 90 days of workouts and
- * body weight, and current streaks. With no profile it is the original owner's
+ * Pure — no I/O. Includes the user's live plan, last 90 days of workouts,
+ * body weight and body fat %, and current streaks. With no profile it is the original owner's
  * prompt; anyone else's drops what is only true of him, gains a short block
  * about themselves, and leaves out the pillars they don't track.
  */
@@ -346,6 +364,8 @@ export function buildSystemPrompt(input: {
   plan: Plan
   workouts: WorkoutRow[]
   bodyWeights: BodyWeightEntry[]
+  /** Body measurements, read for their body fat %; history included for the owner. */
+  measurements?: MeasurementEntry[]
   streaks: StreakState
   skills: CoachSkills
   profile?: Profile | null
@@ -407,6 +427,9 @@ export function buildSystemPrompt(input: {
     `## Body weight (last 90 days)`,
     renderBodyWeights(recentWeights),
     ``,
+    ...(readsBodyFat(profile)
+      ? [`## Body fat % (last 90 days)`, renderBodyFat(input.measurements ?? [], inWindow), ``]
+      : []),
     ...(cardioOn ? [`## Cardio (last 4 weeks)`, ...renderCardio(input.cardio ?? [], today), ``] : []),
     ...(cardioOn && planActive(input.cardioPlan, todayISO)
       ? [`## Cardio plan`, ...describeCardioPlan(input.cardioPlan, input.cardio ?? [], todayISO), ``]
