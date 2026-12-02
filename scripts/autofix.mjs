@@ -108,6 +108,10 @@ const MAX_FAILURES = 3
 // sentence instead would silently reset every budget the next time the wording
 // changed.
 const FAIL_MARKER = '<!-- autofix:failed -->'
+// Posted by a human (or a session on their behalf) when a parked issue is handed
+// back after its cause was fixed: failures above it no longer count toward the
+// budget, so the issue gets its full three runs again.
+const RETRY_MARKER = '<!-- autofix:retry -->'
 // Parks an issue while the reporter answers. `auto-fix` comes off at the same
 // time, so this poll leaves it alone until the app hands it back.
 const ASK_LABEL = 'needs-input'
@@ -383,8 +387,12 @@ function prepareWorktree() {
     mustGit(['worktree', 'add', '--force', '-B', WORK_BRANCH, WORKTREE, 'origin/main'])
   }
   // Hard-reset the worktree to the current remote main so each fix starts fresh.
+  // `-f` because a run cut off part way (the watcher stopped, the pc slept) leaves
+  // its edits here, and a plain checkout refuses to switch over them: that one
+  // leftover failed every issue workout-tracker got from 2026-11-26 on, before
+  // the model was ever started. Nothing in the worktree is anybody's but ours.
   const opts = { cwd: WORKTREE }
-  mustGit(['checkout', '-B', WORK_BRANCH, 'origin/main'], opts)
+  mustGit(['checkout', '-f', '-B', WORK_BRANCH, 'origin/main'], opts)
   mustGit(['reset', '--hard', 'origin/main'], opts)
   mustGit(['clean', '-fd'], opts)
   linkNodeModules()
@@ -548,7 +556,7 @@ const vitest = await startVitest(
     config: false,
     root: process.cwd(),
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}'],
     pool: 'threads',
     execArgv: sandbox,
   },
@@ -675,6 +683,8 @@ function buildPrompt(issue, comments) {
     '  try to run anything or claim to have. The surrounding script typechecks (`tsc -b`)',
     '  and runs the test suite the moment you finish, and if either fails you get another',
     '  attempt with the output quoted in the thread above. Write or update tests as usual.',
+    '- Read CLAUDE.md before changing anything and follow it: it holds the rules for copy,',
+    '  color and behavior that the tests enforce.',
     '- Change files only under `src/` and `public/`, plus `index.html` and the top-level',
     '  `.md` docs. Everything else — package.json, the vite/tsconfig files, `scripts/`,',
     '  `.github/`, `.claude/`, CLAUDE.md, the backend — is outside the fence, and a change',
@@ -789,8 +799,10 @@ function runClaude(issue, comments) {
 const seen = new Set() // numbers handled this run, so a slow tick doesn't re-grab
 
 /** How many times this issue has already failed, read from its own thread. */
-const failuresSoFar = (comments) =>
-  comments.filter((c) => (c.body || '').includes(FAIL_MARKER)).length
+const failuresSoFar = (comments) => {
+  const lastRetry = comments.findLastIndex((c) => (c.body || '').includes(RETRY_MARKER))
+  return comments.slice(lastRetry + 1).filter((c) => (c.body || '').includes(FAIL_MARKER)).length
+}
 
 // The thread is the durable record, but listComments swallows its own errors and
 // returns [] — which reads as "never failed before" and would retry forever while
@@ -981,10 +993,50 @@ async function pollOnce() {
   }
 }
 
+/**
+ * Whether the token can write issues here, found out before the first report
+ * rather than on it. Creating a label that already exists answers 422, which is
+ * the yes; a token that only reads this repo answers 403 or 404.
+ */
+async function ensureLabels() {
+  for (const name of [APP_LABEL, LABEL, RUNNING_LABEL, ASK_LABEL, REVIEW_LABEL, FAILED_LABEL]) {
+    try {
+      await gh('POST', `/repos/${REPO}/labels`, { name })
+    } catch (err) {
+      if (/failed: 422 /.test(String(err))) continue
+      console.error(
+        `autofix: the token cannot write issues on ${REPO}. Add this repo to the token ` +
+          'with Issues, Contents and Pull requests read/write.\n' +
+          `         (${String(err).slice(0, 160)})`,
+      )
+      process.exit(1)
+    }
+  }
+}
+
 claimWatcherLock()
 mkdirSync(AUTOFIX_DIR, { recursive: true })
 writeFileSync(TEST_RUNNER, TEST_RUNNER_SOURCE)
+
+// `--check`: build the worktree from main and run the typecheck and the sandboxed
+// suite on it untouched, so a harness fault shows up here and not as three failed
+// attempts on the first real issue. Needs no token rights beyond reading.
+if (process.argv.includes('--check')) {
+  prepareWorktree()
+  const typeErrors = runTypecheck()
+  const failing = typeErrors ? null : runTests()
+  if (typeErrors || failing) {
+    console.error(`autofix: check failed on a clean main:
+
+${typeErrors || failing}`)
+    process.exit(1)
+  }
+  console.log(`autofix: check passed — ${REPO} typechecks and its suite passes in the sandbox.`)
+  process.exit(0)
+}
+
 await resolveTrustedLogin()
+await ensureLabels()
 console.log(
   `autofix: watching ${REPO} for "${LABEL}" issues from ${TRUSTED_LOGIN} every ${INTERVAL_MS / 1000}s; ` +
     'fixes go up as pull requests.',
