@@ -4,6 +4,7 @@ import { useData } from '../../store/DataContext'
 import { buildSystemPrompt, reportToggleLabel, type CoachSkills } from '../../lib/chatPrompt'
 import { loadCoachSwitches, saveCoachSwitches } from '../../lib/coachSwitches'
 import { keepChat } from '../../lib/coachChats'
+import { continuesThread, threadIsFresh } from '../../lib/followUp'
 import { v4 as uuid } from 'uuid'
 import { PastChats } from './PastChats'
 import { coachFeedbackMessage } from '../../lib/coachFeedback'
@@ -95,11 +96,19 @@ type Turn = {
 // every thread is saved as it grows as one past chat (lib/coachChats), under
 // the id held here from its first turn until the thread is let go.
 const kept = loadCoachSwitches()
-const session: { keepContext: boolean; skills: CoachSkills; turns: Turn[]; chatId: string | null } = {
+const session: {
+  keepContext: boolean
+  skills: CoachSkills
+  turns: Turn[]
+  chatId: string | null
+  /** When the thread last changed, so a reply to it can be told from a new question. */
+  lastAt: number | null
+} = {
   keepContext: kept.keepContext,
   skills: { planEdits: kept.planEdits, issues: kept.issues },
   turns: [],
   chatId: null,
+  lastAt: null,
 }
 const keepSwitches = () => saveCoachSwitches({ ...session.skills, keepContext: session.keepContext })
 
@@ -465,10 +474,11 @@ export function ChatTab({
     updateFlexPlan,
     flagDiscomfort,
   } = useData()
-  // Only a kept thread comes back: with the toggle off, what's on screen has to
-  // match what the coach was given, which is nothing yet.
+  // Only a kept thread comes back, or with the toggle off one still fresh
+  // enough to be replied to (lib/followUp): a look at another tab between an
+  // answer and "wait, ..." must not lose what the reply is about.
   const [turns, setTurnsState] = useState<Turn[]>(() => {
-    if (!session.keepContext) {
+    if (!session.keepContext && !threadIsFresh(session.lastAt)) {
       session.turns = []
       session.chatId = null
     }
@@ -478,6 +488,7 @@ export function ChatTab({
   // still there if the answer never comes or the app is closed on it.
   const setTurns = (next: Turn[]) => {
     session.turns = next
+    session.lastAt = Date.now()
     if (next.length > 0) {
       session.chatId ??= uuid()
       keepChat(session.chatId, next)
@@ -648,8 +659,10 @@ export function ChatTab({
     if (answerTarget) return sendAnswer(answerTarget, text)
 
     // Without "keep context" the thread starts over on every send, so what's on
-    // screen is exactly what the coach was given.
-    const priorTurns = keepContext ? turns : []
+    // screen is exactly what the coach was given — unless the message is a
+    // reply to the answer on screen ("wait, ..."), which carries it on.
+    const priorTurns =
+      keepContext || (!preset && continuesThread(text, turns, session.lastAt)) ? turns : []
     // A thread that starts over is a new past chat, not more of the last one.
     if (priorTurns.length === 0) session.chatId = null
     const base: Turn[] = [...priorTurns, { role: 'user', content: text }]
