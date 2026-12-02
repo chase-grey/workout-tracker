@@ -82,6 +82,68 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('178')
   })
 
+  // Issue #57: body fat readings were stored but never handed to the coach,
+  // so it told the owner it had no body fat data.
+  it('includes recent body fat readings', () => {
+    const withBf = buildSystemPrompt({
+      today,
+      plan: PLAN,
+      workouts,
+      bodyWeights,
+      measurements: [
+        { date: '2026-06-10', bodyFatPct: 14.2 },
+        { date: '2026-06-25', waistIn: 32 },
+        { date: '2026-01-01', bodyFatPct: 18 },
+      ],
+      streaks,
+      skills: allSkills,
+    })
+    expect(withBf).toContain('## Body fat % (last 90 days)')
+    expect(withBf).toContain('2026-06-10: 14.2%')
+    expect(withBf).not.toContain('18%')
+  })
+
+  it('names the latest body fat reading when none falls in the window', () => {
+    const old = buildSystemPrompt({
+      today,
+      plan: PLAN,
+      workouts,
+      bodyWeights,
+      measurements: [{ date: '2025-10-31', bodyFatPct: 11 }],
+      streaks,
+      skills: allSkills,
+    })
+    expect(old).toContain('the latest reading was 11% on 2025-10-31')
+  })
+
+  it('says when no body fat reading has been logged', () => {
+    expect(prompt).toContain('## Body fat % (last 90 days)')
+    expect(prompt).toContain('(no body fat readings logged)')
+  })
+
+  it('leaves the body fat section out for someone who cannot read it', () => {
+    const p: Profile = {
+      name: 'Sam',
+      pillars: ['strength'],
+      weeklyGoals: [],
+      calorieGoals: [],
+      createdAt: '2026-01-01T00:00:00Z',
+      bodyFatReading: false,
+    }
+    const noBf = buildSystemPrompt({
+      today,
+      plan: PLAN,
+      workouts,
+      bodyWeights,
+      measurements: [{ date: '2026-06-10', bodyFatPct: 14.2 }],
+      streaks,
+      skills: allSkills,
+      profile: p,
+    })
+    expect(noBf).not.toContain('## Body fat %')
+    expect(noBf).toContain('no way to read body fat %')
+  })
+
   it('includes the streak numbers', () => {
     expect(prompt).toContain('Weekly-goal streak')
     expect(prompt).toContain('freezes available: 2')

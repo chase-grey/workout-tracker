@@ -485,6 +485,7 @@ export function ChatTab({
   const {
     workouts,
     bodyWeights,
+    measurements,
     streaks,
     settings,
     updateSettings,
@@ -698,6 +699,7 @@ export function ChatTab({
           plan,
           workouts,
           bodyWeights,
+          measurements,
           streaks,
           skills,
           profile: settings.profile,
