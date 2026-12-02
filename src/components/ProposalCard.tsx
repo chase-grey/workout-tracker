@@ -29,6 +29,8 @@ export function ProposalCard({
   status,
   approveLabel = 'approve',
   rejectLabel = 'reject',
+  approvedLabel = 'approved — saved',
+  rejectedLabel = 'rejected — nothing changed',
   onApprove,
   onReject,
   className = '',
@@ -41,6 +43,9 @@ export function ProposalCard({
   status: ProposalStatus
   approveLabel?: string
   rejectLabel?: string
+  /** The line left once it is settled. */
+  approvedLabel?: string
+  rejectedLabel?: string
   onApprove: () => void
   onReject: () => void
   className?: string
@@ -53,7 +58,7 @@ export function ProposalCard({
       </div>
       <ul className="mt-1 list-disc pl-5 text-sm text-neutral-100">
         {changes.map((c, j) => (
-          <li key={j}>{c}</li>
+          <li key={j} className="whitespace-pre-wrap break-words">{c}</li>
         ))}
       </ul>
       {notes.length > 0 && (
@@ -80,7 +85,7 @@ export function ProposalCard({
         </div>
       ) : (
         <div className="mt-2 text-xs text-neutral-500">
-          {status === 'approved' ? 'approved — saved' : 'rejected — nothing changed'}
+          {status === 'approved' ? approvedLabel : rejectedLabel}
         </div>
       )}
     </div>

@@ -24,7 +24,9 @@ import {
   latestQuestion,
   reportIssue,
   type IssueArea,
+  type ReportIssueInput,
 } from '../../services/issues'
+import { reportCardLabels, reportCardLines, reportCardTitle } from '../../lib/reportProposal'
 import { refreshIssues } from '../../store/useTrackedIssues'
 import { dayOrder, exerciseName, repRangeLabel, type Plan, type PlannedExercise } from '../../config/plan'
 import { DAY_TYPES, STRETCH_CORE } from '../../config/plan'
@@ -70,6 +72,9 @@ type Proposal = {
   | { kind: 'plan'; next: Plan }
   | { kind: 'flex'; next: Record<FlexRoutineKey, FlexBlock[]> }
   | { kind: 'discomfort'; edit: NotesEdit }
+  // A report to the developer, sent only once approved (issue #55): the owner's
+  // as a GitHub issue, anyone else's as feedback, decided when it was proposed.
+  | { kind: 'report'; report: ReportIssueInput; chatTail: string; owner: boolean }
 )
 
 type Turn = {
@@ -255,8 +260,9 @@ const REPORT_ISSUE_TOOL: Tool = {
       'Call when the user asks to report a problem, says something is broken, or ' +
       'wants a change filed — and also whenever they ask for an app change the other ' +
       'tools cannot make, such as a new or changed goal, a chart, a screen, or ' +
-      'different app behaviour. Not for questions about their training. Confirm the ' +
-      'created issue number/link back to the user.',
+      'different app behaviour. Not for questions about their training. Nothing is ' +
+      'filed until the user approves the report in the app; the issue number appears ' +
+      'in the thread once they do.',
     parameters: {
       type: 'object',
       properties: {
@@ -289,8 +295,8 @@ const SEND_FEEDBACK_TOOL: Tool = {
       'Call when the user asks to report a problem, says something is broken, or ' +
       'wants a change made — and also whenever they ask for an app change the other ' +
       'tools cannot make, such as a new or changed goal, a chart, a screen, or ' +
-      'different app behaviour. Not for questions about their training. Tell the ' +
-      'user it was sent; there is no issue number or link.',
+      'different app behaviour. Not for questions about their training. Nothing is ' +
+      'sent until the user approves it in the app; there is no issue number or link.',
     parameters: REPORT_ISSUE_TOOL.function.parameters,
   },
 }
@@ -584,6 +590,42 @@ export function ChatTab({
   }
 
   /**
+   * Send a report the user has just approved. The card settles at once, so a
+   * second tap can't file it twice; if the filing fails it goes back to waiting,
+   * with the error under it, to be approved again or let go.
+   */
+  const fileReport = async (index: number, proposal: Extract<Proposal, { kind: 'report' }>) => {
+    const sent: Proposal = { ...proposal, status: 'approved' }
+    const marked = [...session.turns]
+    marked[index] = { ...marked[index], proposal: sent }
+    setTurns(marked)
+    // The thread may have started over while the report was out; only the
+    // thread that still holds this card is written to.
+    const stillHere = () => session.turns[index]?.proposal === sent
+    const { report, chatTail, owner: asOwner } = proposal
+    try {
+      let line: string
+      if (asOwner) {
+        const issue = await reportIssue(report, chatTail)
+        line = `filed #${issue.number} — ${report.title}`
+        refreshIssues()
+      } else {
+        await api.postFeedback(coachFeedbackMessage(report, chatTail), APP_COMMIT)
+        line = `sent feedback — ${report.title}`
+      }
+      if (stillHere()) setTurns([...session.turns, { role: 'system', content: line }])
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      // The thread tells the user; this tells the laptop, with the report itself.
+      void reportFilingFailure(asOwner ? 'report_issue' : 'send_feedback', message, report)
+      if (!stillHere()) return
+      const next = [...session.turns]
+      next[index] = { ...next[index], proposal: { ...proposal, status: 'pending' } }
+      setTurns([...next, { role: 'assistant', content: message, error: true }])
+    }
+  }
+
+  /**
    * Commit or discard a proposed edit. The proposal carries the whole resulting
    * plan (or, for a discomfort flag, the finished note), so approving is a
    * straight save of that snapshot — no replaying edits against a plan that may
@@ -595,6 +637,8 @@ export function ChatTab({
     if (!proposal || proposal.status !== 'pending') return
     if (approve) {
       if (proposal.kind === 'plan') updatePlan(proposal.next)
+      // Settles its own card, once the filing has been sent.
+      else if (proposal.kind === 'report') return void fileReport(index, proposal)
       else if (proposal.kind === 'flex') {
         // The proposal carries every routine, so approving saves each one that
         // actually moved — a single reply can propose changes to both.
@@ -806,27 +850,30 @@ export function ChatTab({
                 .slice(-6)
                 .map((t) => `${t.role}: ${t.content}`)
                 .join('\n')
-              // Decided by who is asking, not by which tool the model named:
-              // only the owner's reports go to GitHub.
-              try {
-                if (owner) {
-                  const issue = await reportIssue(parsed, chatTail)
-                  newTurns.push({ role: 'system', content: `filed #${issue.number} — ${parsed.title}` })
-                  resultMsg = JSON.stringify({ filed: true, number: issue.number, url: issue.url })
-                } else {
-                  await api.postFeedback(coachFeedbackMessage(parsed, chatTail), APP_COMMIT)
-                  newTurns.push({ role: 'system', content: `sent feedback — ${parsed.title}` })
-                  resultMsg = JSON.stringify({ sent: true })
-                }
-              } catch (e) {
-                // The coach tells the user; this tells the laptop, with the report itself.
-                void reportFilingFailure(
-                  owner ? 'report_issue' : 'send_feedback',
-                  e instanceof Error ? e.message : String(e),
-                  parsed,
-                )
-                throw e
-              }
+              if (!parsed.title?.trim()) throw new Error('a report needs a title')
+              // Nothing goes out yet: the report waits on a card until it is
+              // approved (issue #55). Who it goes to is decided by who is
+              // asking, not by which tool the model named: only the owner's
+              // reports go to GitHub.
+              newTurns.push({
+                role: 'system',
+                content: reportCardTitle(owner),
+                proposal: {
+                  kind: 'report',
+                  report: parsed,
+                  chatTail,
+                  owner,
+                  changes: reportCardLines(parsed),
+                  status: 'pending',
+                },
+              })
+              resultMsg = JSON.stringify({
+                status: 'awaiting_approval',
+                proposed: { title: parsed.title, area: parsed.area },
+                note: owner
+                  ? 'Nothing has been filed. The user must tap "file it" on the card. Tell them the report is waiting on them; the issue number appears in the thread once they approve it.'
+                  : 'Nothing has been sent. The user must tap "send it" on the card. Tell them the report is waiting on them.',
+              })
             } else {
               resultMsg = JSON.stringify({ error: `unknown tool ${call.name}` })
             }
@@ -937,6 +984,7 @@ export function ChatTab({
               title={t.content}
               changes={t.proposal.changes}
               status={t.proposal.status}
+              {...(t.proposal.kind === 'report' ? reportCardLabels(t.proposal.owner) : {})}
               onApprove={() => resolveProposal(i, true)}
               onReject={() => resolveProposal(i, false)}
             />
