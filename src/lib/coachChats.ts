@@ -136,6 +136,18 @@ export function keepChat(id: string, turns: LiveTurn[], store: Store | undefined
   saveChats(withChat(loadChats(store), id, turns), store)
 }
 
+/**
+ * A past chat put back on screen to be carried on (issue #54). Its turns come
+ * back as they were, except that a proposal still waiting can no longer be
+ * approved: what it would have saved was left behind when it was kept, so it
+ * comes back as declined, which is what it is — nothing was changed.
+ */
+export function resumedTurns(chat: KeptChat): KeptTurn[] {
+  return keptTurns(chat.turns).map((t): KeptTurn =>
+    t.proposal?.status === 'pending' ? { ...t, proposal: { ...t.proposal, status: 'rejected' } } : t,
+  )
+}
+
 /** What a chat is listed by: the first thing asked, on one line. */
 export function chatTitle(chat: KeptChat): string {
   const first = chat.turns.find((t) => t.role === 'user') ?? chat.turns[0]

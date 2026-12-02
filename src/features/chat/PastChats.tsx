@@ -60,10 +60,18 @@ function PastTurn({ turn }: { turn: KeptTurn }) {
 
 /**
  * The coach's past chats (lib/coachChats): a list, newest first, and the one
- * tapped, read as it was. Nothing here talks to the coach; a past chat is for
- * reading back. Removing one takes the second tap every removal here does.
+ * tapped, read as it was. Nothing here talks to the coach or can be approved;
+ * `continue` hands the chat back to the coach's thread to be carried on
+ * (issue #54). Removing one takes the second tap every removal here does.
  */
-export function PastChats({ onClose }: { onClose: () => void }) {
+export function PastChats({
+  onClose,
+  onResume,
+}: {
+  onClose: () => void
+  /** Put this chat back on the coach's thread. Absent while it can't take one (an answer arriving). */
+  onResume?: (chat: KeptChat) => void
+}) {
   const titleId = useId()
   const [chats, setChats] = useState<KeptChat[]>(() => loadChats())
   const [openId, setOpenId] = useState<string | null>(null)
@@ -146,11 +154,20 @@ export function PastChats({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
+        {open && onResume && (
+          <button
+            type="button"
+            onClick={() => onResume(open)}
+            className="mt-4 min-h-[48px] w-full rounded-2xl bg-accent font-semibold text-on-accent active:opacity-80"
+          >
+            continue
+          </button>
+        )}
         {open && (
           <button
             type="button"
             onClick={() => remove(open.id)}
-            className="mt-4 min-h-[44px] w-full rounded-2xl text-sm font-medium text-neutral-400 active:opacity-80"
+            className={`${onResume ? 'mt-1' : 'mt-4'} min-h-[44px] w-full rounded-2xl text-sm font-medium text-neutral-400 active:opacity-80`}
           >
             {confirmRemove ? 'tap again to remove' : 'remove'}
           </button>

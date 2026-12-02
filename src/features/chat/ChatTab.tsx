@@ -3,7 +3,7 @@ import { holdUpdates } from '../../lib/version'
 import { useData } from '../../store/DataContext'
 import { buildSystemPrompt, reportToggleLabel, type CoachSkills } from '../../lib/chatPrompt'
 import { loadCoachSwitches, saveCoachSwitches } from '../../lib/coachSwitches'
-import { keepChat } from '../../lib/coachChats'
+import { keepChat, resumedTurns, type KeptChat } from '../../lib/coachChats'
 import { v4 as uuid } from 'uuid'
 import { PastChats } from './PastChats'
 import { coachFeedbackMessage } from '../../lib/coachFeedback'
@@ -70,6 +70,9 @@ type Proposal = {
   | { kind: 'plan'; next: Plan }
   | { kind: 'flex'; next: Record<FlexRoutineKey, FlexBlock[]> }
   | { kind: 'discomfort'; edit: NotesEdit }
+  // One brought back with a past chat: only its words were kept, so there is
+  // nothing to save and it is never pending (lib/coachChats.resumedTurns).
+  | { kind: 'kept' }
 )
 
 type Turn = {
@@ -94,12 +97,25 @@ type Turn = {
 // The thread is not brought back after a reload, but it is not lost either:
 // every thread is saved as it grows as one past chat (lib/coachChats), under
 // the id held here from its first turn until the thread is let go.
+//
+// A past chat can be carried on (issue #54): `continue` puts it back here under
+// its own id, and `resumed` keeps the thread going on each send whatever keep
+// context says, since carrying it on is what was asked. It lasts until the
+// thread is let go: keep context tapped off, or the tab left with it off. The
+// switch itself is never moved by it.
 const kept = loadCoachSwitches()
-const session: { keepContext: boolean; skills: CoachSkills; turns: Turn[]; chatId: string | null } = {
+const session: {
+  keepContext: boolean
+  skills: CoachSkills
+  turns: Turn[]
+  chatId: string | null
+  resumed: boolean
+} = {
   keepContext: kept.keepContext,
   skills: { planEdits: kept.planEdits, issues: kept.issues },
   turns: [],
   chatId: null,
+  resumed: false,
 }
 const keepSwitches = () => saveCoachSwitches({ ...session.skills, keepContext: session.keepContext })
 
@@ -471,6 +487,7 @@ export function ChatTab({
     if (!session.keepContext) {
       session.turns = []
       session.chatId = null
+      session.resumed = false
     }
     return session.turns
   })
@@ -487,6 +504,29 @@ export function ChatTab({
   const [showPast, setShowPast] = useState(false)
   // A reload would close the chat being read back.
   useEffect(() => (showPast ? holdUpdates() : undefined), [showPast])
+  const inputRef = useRef<HTMLInputElement>(null)
+  /**
+   * Carry on a past chat: its turns go back on the thread under its own id, so
+   * what is said next is more of that chat, and the composer is ready to type
+   * into. Not saved until something new is said, so a look that goes no
+   * further leaves the list in the order it was.
+   */
+  const resumeChat = (chat: KeptChat) => {
+    const back: Turn[] = resumedTurns(chat).map((t) => ({
+      role: t.role,
+      content: t.content,
+      ...(t.error ? { error: true } : {}),
+      ...(t.proposal ? { proposal: { kind: 'kept' as const, changes: t.proposal.changes, status: t.proposal.status } } : {}),
+    }))
+    session.chatId = chat.id
+    session.resumed = true
+    session.turns = back
+    setTurnsState(back)
+    setShowPast(false)
+    // Focused inside the tap, so the phone raises its keyboard for it.
+    expectKeyboard()
+    inputRef.current?.focus()
+  }
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   // A reload would cut off an answer that is still arriving.
@@ -498,6 +538,8 @@ export function ChatTab({
   // until it is tapped off, tab switches, workouts and reloads included.
   const [keepContext, setKeepContext] = useState(session.keepContext)
   const toggleKeepContext = () => {
+    // Tapping it off lets go of the thread, a carried-on one included.
+    if (keepContext) session.resumed = false
     session.keepContext = !keepContext
     setKeepContext(!keepContext)
     keepSwitches()
@@ -592,7 +634,7 @@ export function ChatTab({
   const resolveProposal = (index: number, approve: boolean) => {
     const turn = turns[index]
     const proposal = turn?.proposal
-    if (!proposal || proposal.status !== 'pending') return
+    if (!proposal || proposal.status !== 'pending' || proposal.kind === 'kept') return
     if (approve) {
       if (proposal.kind === 'plan') updatePlan(proposal.next)
       else if (proposal.kind === 'flex') {
@@ -649,7 +691,8 @@ export function ChatTab({
 
     // Without "keep context" the thread starts over on every send, so what's on
     // screen is exactly what the coach was given.
-    const priorTurns = keepContext ? turns : []
+    // A past chat being carried on keeps its thread too.
+    const priorTurns = keepContext || session.resumed ? turns : []
     // A thread that starts over is a new past chat, not more of the last one.
     if (priorTurns.length === 0) session.chatId = null
     const base: Turn[] = [...priorTurns, { role: 'user', content: text }]
@@ -889,7 +932,9 @@ export function ChatTab({
           <MdHistory className="text-xl" aria-hidden />
         </button>
       </div>
-      {showPast && <PastChats onClose={() => setShowPast(false)} />}
+      {showPast && (
+        <PastChats onClose={() => setShowPast(false)} onResume={loading ? undefined : resumeChat} />
+      )}
       {models.length > 1 && (
         <select
           aria-label="model"
@@ -1031,6 +1076,7 @@ export function ChatTab({
         )}
         <div className="flex gap-2">
           <input
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
