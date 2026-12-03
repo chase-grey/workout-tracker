@@ -1397,7 +1397,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
               <input
                 type="number"
                 inputMode={at.ex.stackSetting ? 'numeric' : 'decimal'}
-                placeholder={at.ex.bodyweight ? 'bw' : at.ex.stackSetting ? `1–${at.ex.weightCapLbs}` : ''}
+                placeholder={at.ex.bodyweight ? 'bw' : at.ex.stackSetting && at.ex.weightCapLbs != null ? `1–${at.ex.weightCapLbs}` : ''}
                 value={logged.weightLbs ?? ''}
                 onChange={(e) => edit({ weightLbs: toWeight(e.target.value) })}
                 className={field}

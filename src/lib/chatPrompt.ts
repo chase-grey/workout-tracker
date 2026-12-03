@@ -60,10 +60,13 @@ function renderPlan(plan: Plan, owner: boolean): string {
       // The rack also ends, and the coach has to know where: a weight it can't
       // actually hand you is worse than no suggestion (see DUMBBELL_MAX_LBS).
       // That ceiling is the owner's gym's; anyone else's rack is unknown.
+      // A max or a step set on the exercise in the plan editor is read as it is.
+      const pairCap = ex.weightCapLbs ?? (owner ? DUMBBELL_MAX_LBS * 2 : undefined)
+      const pairStep = ex.increment ?? 10
       const paired = ex.dumbbellPair
-        ? owner
-          ? ` [a dumbbell in each hand, so the weight logged is the pair total and only moves in 10s; the heaviest dumbbell is ${DUMBBELL_MAX_LBS} lbs, so never suggest more than ${DUMBBELL_MAX_LBS * 2} total — at ${DUMBBELL_MAX_LBS * 2} it progresses by reps only]`
-          : ' [a dumbbell in each hand, so the weight logged is the pair total and only moves in 10s]'
+        ? pairCap != null
+          ? ` [a dumbbell in each hand, so the weight logged is the pair total and only moves in ${pairStep}s; the heaviest dumbbell is ${pairCap / 2} lbs, so never suggest more than ${pairCap} total — at ${pairCap} it progresses by reps only]`
+          : ` [a dumbbell in each hand, so the weight logged is the pair total and only moves in ${pairStep}s]`
         : ''
       // Circuit stations rotate rather than running their sets back to back, and
       // each one sets the rest that follows it, so both belong on the line.
@@ -81,9 +84,15 @@ function renderPlan(plan: Plan, owner: boolean): string {
       // A numbered stack logs the pin's setting, not a weight. Without the note the
       // coach reads a 12 as twelve pounds and suggests a 2.5-lb jump, or a 20 that
       // the machine hasn't got.
+      // The step and the top are whatever the plan says, since either can be set
+      // per exercise in the plan editor.
       const stack = ex.stackSetting
-        ? ` [the number logged is a stack setting from 1 to ${ex.weightCapLbs}, not lbs — go up by 1 at a time and never suggest more than ${ex.weightCapLbs}; at ${ex.weightCapLbs} it progresses by reps only]`
-        : ''
+        ? ex.weightCapLbs != null
+          ? ` [the number logged is a stack setting from 1 to ${ex.weightCapLbs}, not lbs — go up by ${ex.increment ?? 1} at a time and never suggest more than ${ex.weightCapLbs}; at ${ex.weightCapLbs} it progresses by reps only]`
+          : ` [the number logged is a stack setting, not lbs — go up by ${ex.increment ?? 1} at a time]`
+        : ex.weightCapLbs != null && !ex.dumbbellPair
+          ? ` [${ex.weightCapLbs} lbs is the heaviest available — never suggest more; at ${ex.weightCapLbs} it progresses by reps only]`
+          : ''
       // Every day opens in a short form built to fit inside an hour, and can be
       // opened up to the whole day mid-workout (see SessionLength). The coach
       // reads logs with fewer sets than the day lists, and shouldn't call them

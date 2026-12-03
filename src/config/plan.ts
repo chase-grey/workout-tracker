@@ -165,6 +165,13 @@ export type PlannedExercise = {
    */
   stackSetting?: boolean
   /**
+   * The max ({@link weightCapLbs}) and the unit ({@link stackSetting}) were set
+   * by the user in the plan editor, so the plan merge keeps them rather than
+   * taking the defaults' (see mergeDayExercises). Absent, both follow the
+   * defaults as program design. Set by lib/planTools whenever either is edited.
+   */
+  loadSetByUser?: boolean
+  /**
    * A movement that can't be loaded at all, so the reps are the only ladder it
    * has: the top of the rep range stops applying and the prescription is one more
    * rep than last time, session after session, with no top to arrive at (see
@@ -1325,6 +1332,24 @@ const RETIRED_EXERCISES: Partial<Record<DayType, string[]>> = {
 }
 
 /**
+ * The load fields a stored exercise carries through the merge: its own max, unit
+ * and step once they were set in the plan editor ({@link PlannedExercise.loadSetByUser}),
+ * else the defaults' max and unit (the step is settled by the caller).
+ */
+function userLoad(
+  stored: PlannedExercise,
+  def: PlannedExercise,
+): Pick<PlannedExercise, 'weightCapLbs' | 'stackSetting'> & Partial<Pick<PlannedExercise, 'increment' | 'loadSetByUser'>> {
+  if (!stored.loadSetByUser) return { weightCapLbs: def.weightCapLbs, stackSetting: def.stackSetting }
+  return {
+    weightCapLbs: stored.weightCapLbs,
+    stackSetting: stored.stackSetting,
+    increment: stored.increment ?? def.increment,
+    loadSetByUser: true,
+  }
+}
+
+/**
  * Merge the default exercise list into a stored day's list: the user's own
  * exercises (with their edits and ordering) are kept untouched, and any default
  * exercise the stored day is missing — e.g. a newly shipped move like Lateral
@@ -1360,7 +1385,16 @@ function mergeDayExercises(
     // Exercises the user added themselves are theirs to keep; they go after the
     // shipped list rather than being dropped.
     const custom = stored.filter((e) => !defaultKeys.has(e.key) && !goneSet.has(e.key))
-    return [...defaults.filter((e) => !goneSet.has(e.key)).map((e) => ({ ...e })), ...custom]
+    // A max and unit set in the plan editor are the user's equipment, not shipped
+    // programming, so they hold through a restructure too.
+    const storedByKey = new Map(stored.map((e) => [e.key, e]))
+    const adopted = defaults
+      .filter((e) => !goneSet.has(e.key))
+      .map((d) => {
+        const s = storedByKey.get(d.key)
+        return s?.loadSetByUser ? { ...d, ...userLoad(s, d) } : { ...d }
+      })
+    return [...adopted, ...custom]
   }
   const kept = stored.filter((e) => !goneSet.has(e.key))
   const storedKeys = new Set(kept.map((e) => e.key))
@@ -1404,8 +1438,8 @@ function mergeDayExercises(
       byVariant: def.byVariant,
       shortSets: def.shortSets,
       repsOnly: def.repsOnly,
-      weightCapLbs: def.weightCapLbs,
-      stackSetting: def.stackSetting,
+      // Unless they were set in the plan editor, which makes them the user's own.
+      ...userLoad(e, def),
       repLadder: def.repLadder,
       timed: def.timed,
       roundScreen: def.roundScreen,
