@@ -158,7 +158,7 @@ const UPDATE_PLAN_TOOL: Tool = {
               fields: {
                 type: 'object',
                 description:
-                  'fields to change (setExercise): name, sets, repMin, repMax, restSec, circuitRestSec, increment, bodyweight, group',
+                  'fields to change (setExercise): name, sets, repMin, repMax, restSec, circuitRestSec, increment, bodyweight, group, weightCapLbs (heaviest load available; null clears it), stackSetting (true when the number is a numbered stack setting, not lbs)',
               },
               exercise: {
                 type: 'object',
@@ -316,12 +316,13 @@ function circuitNote(e: PlannedExercise): string {
  */
 function capNote(e: PlannedExercise): string {
   if (e.repLadder) return ', takes no weight at all — progress by reps only'
-  if (e.weightCapLbs == null) return ''
-  // A numbered stack: the figure is a pin setting, not pounds, so a step is one
-  // setting and the top of the stack is the end of the weight ladder.
+  // A numbered stack: the figure is a pin setting, not pounds, so a step is a
+  // number of settings and the top of the stack is the end of the weight ladder.
   if (e.stackSetting) {
-    return `, loaded as a stack setting from 1 to ${e.weightCapLbs} (not lbs) — step it by 1, never suggest above ${e.weightCapLbs}, and at ${e.weightCapLbs} progress by reps only`
+    if (e.weightCapLbs == null) return `, loaded as a stack setting (not lbs) — step it by ${e.increment ?? 1}`
+    return `, loaded as a stack setting from 1 to ${e.weightCapLbs} (not lbs) — step it by ${e.increment ?? 1}, never suggest above ${e.weightCapLbs}, and at ${e.weightCapLbs} progress by reps only`
   }
+  if (e.weightCapLbs == null) return ''
   return `, ${e.weightCapLbs} lbs is the heaviest available — never suggest more; at ${e.weightCapLbs} progress by reps only`
 }
 

@@ -971,6 +971,54 @@ describe('the cable pulldown machine as it ships', () => {
   })
 })
 
+describe('a max and unit set in the plan editor', () => {
+  const withCrunch = (fields: Partial<PlannedExercise>): Plan => ({
+    ...DEFAULT_PLAN,
+    push: {
+      ...DEFAULT_PLAN.push,
+      exercises: DEFAULT_PLAN.push.exercises.map((e) => (e.key === 'cable_crunch' ? { ...e, ...fields } : e)),
+    },
+  })
+  const crunch = (p: Plan) => p.push.exercises.find((e) => e.key === 'cable_crunch')
+
+  it('is kept by the merge instead of the defaults', () => {
+    const stored = withCrunch({ weightCapLbs: 12, stackSetting: undefined, increment: 2, loadSetByUser: true })
+    expect(crunch(withPlanDefaults(stored, PLAN_REVISION))).toMatchObject({ weightCapLbs: 12, increment: 2, loadSetByUser: true })
+    expect(crunch(withPlanDefaults(stored, PLAN_REVISION))?.stackSetting).toBeUndefined()
+  })
+
+  it('holds through a shipped restructure', () => {
+    const stored = withCrunch({ weightCapLbs: 12, increment: 2, loadSetByUser: true })
+    expect(crunch(withPlanDefaults(stored, 0))).toMatchObject({ weightCapLbs: 12, increment: 2, stackSetting: true })
+  })
+
+  it('a cleared max stays cleared', () => {
+    const stored = withCrunch({ weightCapLbs: undefined, loadSetByUser: true })
+    expect(crunch(withPlanDefaults(stored, PLAN_REVISION))?.weightCapLbs).toBeUndefined()
+  })
+
+  it('without the flag, still follows the defaults', () => {
+    const stored = withCrunch({ weightCapLbs: 12 })
+    expect(crunch(withPlanDefaults(stored, PLAN_REVISION))?.weightCapLbs).toBe(CABLE_STACK.weightCapLbs)
+  })
+
+  it('never has a suggestion past the max, and the reps climb at it', () => {
+    const opts = { repMin: 12, repMax: 15, increment: 2, weightCapLbs: 9 }
+    const today = new Date(2026, 9, 27)
+    const session = (weight: number, reps: number) =>
+      [1, 2, 3, 4].map((set) => ({
+        session_id: 's1',
+        date: '2026-10-20',
+        exercise: 'cable_crunch',
+        set_number: set,
+        weight_lbs: weight,
+        reps,
+      })) as unknown as Parameters<typeof nextTarget>[0]
+    expect(nextTarget(session(8, 15), 'cable_crunch', { ...opts, today })?.weightLbs).toBe(9)
+    expect(nextTarget(session(9, 15), 'cable_crunch', { ...opts, today })).toEqual({ weightLbs: 9, reps: 16 })
+  })
+})
+
 describe('the two weighted sit-ups', () => {
   it('trains them as separate movements under separate keys', () => {
     const incline = DEFAULT_PLAN.push.exercises.find((e) => e.key === 'weighted_situp')

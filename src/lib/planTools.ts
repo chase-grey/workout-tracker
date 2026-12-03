@@ -33,10 +33,13 @@ export type PlanEdit =
           | 'increment'
           | 'bodyweight'
           | 'group'
+          | 'stackSetting'
         >
       > & {
         /** Rest after this station inside its circuit; `null` clears the override. */
         circuitRestSec?: number | null
+        /** The heaviest load there is (see PlannedExercise.weightCapLbs); `null` clears it. */
+        weightCapLbs?: number | null
       }
     }
   | {
@@ -281,6 +284,26 @@ export function applyPlanEdits(
           }
           if (field === 'bodyweight') {
             if (typeof value === 'boolean') exercise.bodyweight = value
+            continue
+          }
+          // The max and the unit are the user's equipment once set here, so the
+          // plan merge stops taking them from the defaults (see loadSetByUser).
+          if (field === 'weightCapLbs') {
+            if (value === null) {
+              delete exercise.weightCapLbs
+              exercise.loadSetByUser = true
+            } else if (isValidNumber(value) && value > 0) {
+              exercise.weightCapLbs = value
+              exercise.loadSetByUser = true
+            }
+            continue
+          }
+          if (field === 'stackSetting') {
+            if (typeof value === 'boolean') {
+              if (value) exercise.stackSetting = true
+              else delete exercise.stackSetting
+              exercise.loadSetByUser = true
+            }
             continue
           }
         }

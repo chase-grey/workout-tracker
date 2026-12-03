@@ -76,10 +76,13 @@ export function NumberField({
   label,
   value,
   onChange,
+  onClear,
 }: {
   label: string
   value: number | undefined
   onChange: (v: number) => void
+  /** Given for a field that may be left empty: an emptied box reports it. */
+  onClear?: () => void
 }) {
   const shown = value == null ? '' : String(value)
   const [text, setText] = useState(shown)
@@ -99,6 +102,7 @@ export function NumberField({
           setText(e.target.value)
           const n = Number(e.target.value)
           if (e.target.value.trim() && Number.isFinite(n) && n >= 0) onChange(n)
+          else if (!e.target.value.trim()) onClear?.()
         }}
         onBlur={() => setText(shown)}
         className={FIELD}
@@ -198,9 +202,17 @@ function ExerciseRow({
               onChange={(repMax) => onEdit({ repMax })}
             />
             <NumberField
-              label="weight step (lbs)"
+              label={exercise.stackSetting ? 'step (settings)' : 'weight step (lbs)'}
               value={exercise.increment}
               onChange={(increment) => onEdit({ increment })}
+            />
+            {/* Suggestions never go past it, and at it the reps climb instead
+                (see PlannedExercise.weightCapLbs). Emptied, there's no top. */}
+            <NumberField
+              label={exercise.stackSetting ? 'max setting' : 'max weight (lbs)'}
+              value={exercise.weightCapLbs}
+              onChange={(weightCapLbs) => weightCapLbs > 0 && onEdit({ weightCapLbs })}
+              onClear={() => onEdit({ weightCapLbs: null })}
             />
           </div>
           <label className="flex min-h-[44px] items-center gap-2 text-sm">
@@ -211,6 +223,15 @@ function ExerciseRow({
               className="h-5 w-5 accent-accent"
             />
             bodyweight
+          </label>
+          <label className="flex min-h-[44px] items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={exercise.stackSetting === true}
+              onChange={(e) => onEdit({ stackSetting: e.target.checked })}
+              className="h-5 w-5 accent-accent"
+            />
+            stack setting, not lbs
           </label>
         </div>
       )}

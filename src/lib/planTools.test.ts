@@ -19,6 +19,29 @@ describe('applyPlanEdits', () => {
     expect(errors).toHaveLength(0)
   })
 
+  it('setExercise sets the max and the unit, and the merge keeps them', () => {
+    const { plan } = applyPlanEdits(DEFAULT_PLAN, [
+      { op: 'setExercise', day: 'push', key: 'weighted_situp', fields: { weightCapLbs: 45, increment: 5 } },
+      { op: 'setExercise', day: 'push', key: 'cable_crunch', fields: { stackSetting: false, weightCapLbs: null } },
+    ])
+    const push = (p: Plan, key: string) => p.push.exercises.find((e) => e.key === key)
+    expect(push(plan, 'weighted_situp')).toMatchObject({ weightCapLbs: 45, loadSetByUser: true })
+    expect(push(plan, 'cable_crunch')?.stackSetting).toBeUndefined()
+    expect(push(plan, 'cable_crunch')?.weightCapLbs).toBeUndefined()
+    const merged = withPlanDefaults(plan, PLAN_REVISION)
+    expect(push(merged, 'weighted_situp')?.weightCapLbs).toBe(45)
+    expect(push(merged, 'cable_crunch')?.stackSetting).toBeUndefined()
+    expect(push(merged, 'cable_crunch')?.weightCapLbs).toBeUndefined()
+  })
+
+  it('setExercise ignores a max of zero or less', () => {
+    const { plan } = applyPlanEdits(DEFAULT_PLAN, [
+      { op: 'setExercise', day: 'push', key: 'cable_crunch', fields: { weightCapLbs: 0 } },
+    ])
+    expect(plan.push.exercises.find((e) => e.key === 'cable_crunch')).toMatchObject({ weightCapLbs: 15 })
+    expect(plan.push.exercises.find((e) => e.key === 'cable_crunch')?.loadSetByUser).toBeUndefined()
+  })
+
   it('setExercise ignores invalid numeric fields', () => {
     const { plan } = applyPlanEdits(DEFAULT_PLAN, [
       { op: 'setExercise', day: 'push', key: 'flat_bench', fields: { sets: -2, repMin: NaN } },
