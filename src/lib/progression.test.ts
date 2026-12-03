@@ -694,6 +694,34 @@ describe('nextTarget at a load ceiling', () => {
     expect(nextTarget(rows, 'calf_raise', CALF)).toEqual({ weightLbs: 100, reps: 24 })
   })
 
+  describe('the cable crunch, on a stack numbered 1 to 15 (issue #65)', () => {
+    const CRUNCH = { repMin: 12, repMax: 15, increment: 1, weightCapLbs: 15, sets: 4, today: TODAY }
+    /** `sets` sets of the crunch at one setting and rep count, as one session. */
+    const crunches = (session: string, date: string, weight: number, reps: number, sets = 4): WorkoutRow[] =>
+      Array.from({ length: sets }, (_, i) =>
+        row({ session_id: session, date, exercise: 'cable_crunch', set_number: i + 1, weight_lbs: weight, reps }),
+      )
+
+    it('never asks past 15 for a setting logged in pounds before the stack was numbered', () => {
+      const rows = [
+        ...crunches('old', '2025-12-01', 60, 12),
+        ...crunches('a', '2026-01-05', 15, 16, 3),
+        ...crunches('b', '2026-01-08', 15, 17),
+      ]
+      expect(nextTarget(rows, 'cable_crunch', CRUNCH)).toEqual({ weightLbs: 15, reps: 18 })
+    })
+
+    it('brings a last session above the top setting back down to it', () => {
+      const rows = crunches('old', '2026-01-08', 60, 12)
+      expect(nextTarget(rows, 'cable_crunch', CRUNCH).weightLbs).toBe(15)
+    })
+
+    it('climbs by reps past the top of the range at 15', () => {
+      const rows = crunches('b', '2026-01-08', 15, 15)
+      expect(nextTarget(rows, 'cable_crunch', CRUNCH)).toEqual({ weightLbs: 15, reps: 16 })
+    })
+  })
+
   it('leaves an uncapped lift bounded by its range', () => {
     const rows = [row({ weight_lbs: 135, reps: 10 })]
     expect(nextTarget(rows, 'bench', { repMin: 6, repMax: 10, increment: 5, today: TODAY })).toEqual({

@@ -549,11 +549,29 @@ export function nextTarget(
   }
 
   const stale = daysBetween(last.date, toISODate(today)) > STALE_HISTORY_DAYS
-  const fromLast = targetFrom(last, opts, increment, stale)
-  const floor = heldFloor(last, prev, opts, increment, stale)
+  const capped = (t: Target | null) => withinCap(t, opts.weightCapLbs)
+  const fromLast = capped(targetFrom(last, opts, increment, stale))!
+  const floor = capped(heldFloor(last, prev, opts, increment, stale))
   const recent = floor != null && isHigher(floor, fromLast) ? floor : fromLast
-  const fromBest = bestTarget(workouts, exerciseKey, opts, increment, stale)
+  const fromBest = capped(bestTarget(workouts, exerciseKey, opts, increment, stale))
   return fromBest != null && isHigher(fromBest, recent) ? fromBest : recent
+}
+
+/**
+ * A target brought down to the heaviest load there is (see
+ * PlannedExercise.weightCapLbs), so the cap is a promise about the number on
+ * screen and not only about the next step.
+ *
+ * The step itself already stops at the cap; what this catches is a history that
+ * sits above it. The cable crunch was logged in pounds before its stack was
+ * numbered 1 to 15, and the best ever held, read off those rows, asked for 65 on
+ * a stack that ends at 15 (issue #65). Clamped before the candidates are
+ * compared, so a heavy old row can't outrank the session at the cap: the heavier
+ * one comes down to the cap and the more reps win there.
+ */
+function withinCap(t: Target | null, cap: number | undefined): Target | null {
+  if (t == null || cap == null || t.weightLbs == null || t.weightLbs <= cap) return t
+  return { ...t, weightLbs: cap }
 }
 
 /**
