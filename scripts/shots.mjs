@@ -105,7 +105,9 @@ function mainCheckout() {
   }
 }
 const home = mainCheckout()
-const snapshotFile = path.join(home, '.scratch', 'shots-data', 'snapshot.json')
+// SHOTS_SNAPSHOT draws another history instead: someone else's account, or the
+// owner's with something taken out, to see the screen a different user gets.
+const snapshotFile = process.env.SHOTS_SNAPSHOT || path.join(home, '.scratch', 'shots-data', 'snapshot.json')
 
 const SNAPSHOT_ROUTES = ['workouts', 'bodyweight', 'measurements', 'calories', 'flexibility', 'cardio', 'durations', 'settings']
 /** Settings that are a key to something, or point somewhere: never kept. */

@@ -550,6 +550,25 @@ and again when a new worker begins installing. `lazyChunks.test.ts` fails on
 an `import()` of a package anywhere else. Splitting one of the app's own
 screens into a chunk needs the same.
 
+## Pace needs only the scale
+
+Chase, 2026-12-03: how fast a bulk or cut is going is told to anyone with
+weigh-ins, body fat readings or not, and is measured over the whole bulk or
+cut (`lib/phasePace`, drawn by `BulkGradePanel`).
+
+- **It starts where the weight last turned**, the low a bulk climbed from or
+  the high a cut came down from, read off weekly averages. Nobody is asked for
+  a date. The profile's diet direction says which way; `maintain` has no pace.
+- **Muscle's share of the gain still starts at the first body fat reading**,
+  so the two tracks cover different stretches and each says its own
+  (`bulk · 19 weeks, since jul 20`, `muscle vs fat · 9 weeks`).
+- With body fat off, or no reading yet, the pace track stands alone under the
+  body weight chart. The owner's sits where it always has, under muscle vs fat.
+- The bands are percent of bodyweight a week: a bulk's 0.2, 0.45, 0.8; a
+  cut's 0.5, 1, 1.5. The sources are in `phasePace.ts`.
+- `SHOTS_SNAPSHOT=<file> npm run shots -- progress` draws Progress on another
+  history, which is how the cut and the no-body-fat panel were looked at.
+
 ## UI copy
 
 No explanatory subtext, hint captions, or "how to use this" sentences under

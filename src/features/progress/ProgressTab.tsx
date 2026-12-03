@@ -46,6 +46,7 @@ import { CardioPlanCard } from './CardioPlanCard'
 import { TimeSpent } from './TimeSpent'
 import { bodyFatSeries } from '../../lib/bodyComp'
 import { massTrend } from '../../lib/massSplit'
+import { phasePace } from '../../lib/phasePace'
 import { wholeBody } from '../../lib/wholeBody'
 import { ReviewOverlay } from '../../components/ReviewOverlay'
 import { EditableStack, type StackCard } from '../../components/EditableStack'
@@ -266,6 +267,14 @@ export function ProgressTab({
     () => massTrend(bodyWeightPoints(bodyWeights), bodyFatPoints),
     [bodyWeights, bodyFatPoints],
   )
+  // How fast the bulk or cut is going, off the scale alone and over the whole
+  // of it: needs no body fat, so everyone who weighs in gets it — see phasePace.
+  // Nothing to pace when the weight is meant to hold.
+  const dietDirection = profile?.dietDirection ?? 'gain'
+  const pace = useMemo(
+    () => (dietDirection === 'maintain' ? null : phasePace(bodyWeightPoints(bodyWeights), dietDirection)),
+    [bodyWeights, dietDirection],
+  )
   // The same trend read as the whole body — fat, muscle, and the rest — with
   // the muscle estimated off height and weight; see wholeBody. Null without a height.
   const body = useMemo(() => wholeBody(massSeries, heightIn), [massSeries, heightIn])
@@ -351,16 +360,22 @@ export function ProgressTab({
   // underBodyWeight. Memoized because the panel
   // folds it into a memoized block list and keys off this node's identity.
   const bodySection = useMemo(() => {
-    // Nothing to read body fat with, so nothing here to chart (see lib/profile).
-    if (!bodyFatOn) return null
-    // Without the owner's bulk charts the block is the body fat chart alone, and
-    // there is nothing to show until a reading exists.
+    // Nothing to read body fat with, so nothing to chart (see lib/profile): the
+    // pace is all the scale can say, and it says it here.
+    if (!bodyFatOn) return pace ? <BulkGradePanel trend={null} pace={pace} /> : null
+    // Without the owner's bulk charts the block is the pace and the body fat
+    // chart, the chart only once a reading exists.
     if (!owner) {
-      if (bodyFatPoints.length === 0) return null
+      if (bodyFatPoints.length === 0 && !pace) return null
       return (
         <div className="flex flex-col gap-3">
-          <h4 className="px-1 font-semibold">body fat · {latestBf}%</h4>
-          <MetricChart data={bodyFatPoints} unit="%" label="body fat" calories={weeklyCalories} />
+          <BulkGradePanel trend={null} pace={pace} />
+          {bodyFatPoints.length > 0 && (
+            <>
+              <h4 className="px-1 font-semibold">body fat · {latestBf}%</h4>
+              <MetricChart data={bodyFatPoints} unit="%" label="body fat" calories={weeklyCalories} />
+            </>
+          )}
         </div>
       )
     }
@@ -374,7 +389,7 @@ export function ProgressTab({
               trend={massSeries}
               empty={latestBf == null ? 'log body fat % to split the weight' : 'not enough readings yet'}
             />
-            <BulkGradePanel trend={massSeries} />
+            <BulkGradePanel trend={massSeries} pace={pace} />
           </>
         ) : bodyMetric === 'body' ? (
           <WholeBodyChart
@@ -398,7 +413,7 @@ export function ProgressTab({
         )}
       </div>
     )
-  }, [bodyFatOn, owner, bodyMetric, latestBf, massSeries, body, heightIn, bodyFatPoints, weeklyCalories, bodyFatGoalLines])
+  }, [bodyFatOn, owner, bodyMetric, latestBf, massSeries, pace, body, heightIn, bodyFatPoints, weeklyCalories, bodyFatGoalLines])
 
   // Every card this person could have on Progress, in the order it ships in
   // (see components/EditableStack). The optional ones live on Today and come
