@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { MdClose, MdDragIndicator, MdKeyboardArrowDown } from 'react-icons/md'
 import { useData } from '../../store/DataContext'
 import {
+  VARIANT_DAY_TYPES,
   dayOrder,
   repRangeLabel,
   type DayPlan,
@@ -136,6 +137,7 @@ type ExerciseFields = Extract<PlanEdit, { op: 'setExercise' }>['fields']
  */
 function ExerciseRow({
   exercise,
+  variantDay,
   sort,
   open,
   onToggle,
@@ -143,6 +145,8 @@ function ExerciseRow({
   onRemove,
 }: {
   exercise: PlannedExercise
+  /** The day's exercises, given when the day runs an A and a B variant. */
+  variantDay?: PlannedExercise[]
   sort?: Sortable
   open: boolean
   onToggle: () => void
@@ -214,6 +218,47 @@ function ExerciseRow({
               onChange={(weightCapLbs) => weightCapLbs > 0 && onEdit({ weightCapLbs })}
               onClear={() => onEdit({ weightCapLbs: null })}
             />
+            {/* Emptied, the short day trains it as the full one does; at 0
+                it waits for the full day (see PlannedExercise.shortSets). */}
+            <NumberField
+              label="short day sets"
+              value={exercise.shortSets}
+              onChange={(shortSets) => onEdit({ shortSets })}
+              onClear={() => onEdit({ shortSets: null })}
+            />
+            {variantDay && (
+              <>
+                <NumberField
+                  label="sets in B"
+                  value={exercise.byVariant?.B?.sets}
+                  onChange={(sets) => onEdit({ byVariant: { B: { sets } } })}
+                  onClear={() => onEdit({ byVariant: { B: { sets: null } } })}
+                />
+                <NumberField
+                  label="short day sets in B"
+                  value={exercise.byVariant?.B?.shortSets}
+                  onChange={(shortSets) => onEdit({ byVariant: { B: { shortSets } } })}
+                  onClear={() => onEdit({ byVariant: { B: { shortSets: null } } })}
+                />
+                <label className="flex flex-col gap-1 text-xs text-neutral-400">
+                  in B, trades places with
+                  <select
+                    value={exercise.byVariant?.B?.swapWith ?? ''}
+                    onChange={(e) => onEdit({ byVariant: { B: { swapWith: e.target.value || null } } })}
+                    className={FIELD}
+                  >
+                    <option value="">nothing</option>
+                    {variantDay
+                      .filter((other) => other.key !== exercise.key)
+                      .map((other) => (
+                        <option key={other.key} value={other.key}>
+                          {other.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </>
+            )}
           </div>
           <label className="flex min-h-[44px] items-center gap-2 text-sm">
             <input
@@ -251,6 +296,7 @@ function ExerciseRow({
 function CircuitRow({
   id,
   stations,
+  variantDay,
   sort,
   open,
   onToggle,
@@ -259,6 +305,7 @@ function CircuitRow({
 }: {
   id: string
   stations: PlannedExercise[]
+  variantDay?: PlannedExercise[]
   sort: Sortable
   open: boolean
   onToggle: () => void
@@ -301,6 +348,7 @@ function CircuitRow({
             <ExerciseRow
               key={exercise.key}
               exercise={exercise}
+              variantDay={variantDay}
               open={openStation === exercise.key}
               onToggle={() => setOpenStation(openStation === exercise.key ? null : exercise.key)}
               onEdit={(fields) => onEditStation(exercise.key, fields)}
@@ -346,6 +394,10 @@ function DayRow({
   // A circuit is one row, so the drag reorders rows and the day is written back
   // in the order they land in.
   const entries = dayEntries(exercises)
+  // The B fields are offered on a day that runs two variants: the shipped
+  // push day, or one that has been given a variant.
+  const variantDay =
+    VARIANT_DAY_TYPES.includes(day) && (!dayPlan.custom || exercises.some((e) => e.byVariant)) ? exercises : undefined
   const exerciseSort = useDragSort(
     entries.map((e) => e.id),
     (from, to) => onEdit({ op: 'reorderDay', day, keys: moveEntry(exercises, from, to).map((e) => e.key) }),
@@ -387,6 +439,7 @@ function DayRow({
                   key={entry.id}
                   id={entry.id}
                   stations={entry.stations}
+                  variantDay={variantDay}
                   sort={exerciseSort}
                   open={openExercise === id}
                   onToggle={() => onOpenExercise(openExercise === id ? null : id)}
@@ -404,6 +457,7 @@ function DayRow({
               <ExerciseRow
                 key={exercise.key}
                 exercise={exercise}
+                variantDay={variantDay}
                 sort={exerciseSort}
                 open={openExercise === id}
                 onToggle={() => onOpenExercise(openExercise === id ? null : id)}

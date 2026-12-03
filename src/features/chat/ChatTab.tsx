@@ -16,6 +16,9 @@ import { modelChoices, modelFor } from '../../lib/aiProvider'
 import { ownerFlavour, type Profile } from '../../lib/profile'
 import { coachStarters } from '../../lib/coachStarters'
 import { applyPlanEdits, PLAN_EDIT_OPS, type PlanEdit } from '../../lib/planTools'
+import { applyRuleEdits, rulesToolProperties, type RulesEdit } from '../../lib/ruleTools'
+import { toISODate } from '../../lib/dates'
+import type { StoredRules } from '../../lib/planRules'
 import { circuitRounds, circuitTitle, dayEntries, roundsLabel } from '../../lib/circuitEntry'
 import { applyFlexPlanEdits, type FlexEdit } from '../../lib/flexTools'
 import {
@@ -69,6 +72,8 @@ type Proposal = {
   // (see lib/discomfort).
   | { kind: 'plan'; next: Plan }
   | { kind: 'flex'; next: Record<FlexRoutineKey, FlexBlock[]> }
+  // The rules as they'd be stored (see lib/planRules), saved into Settings.
+  | { kind: 'rules'; next: StoredRules }
   | { kind: 'discomfort'; edit: NotesEdit }
 )
 
@@ -158,7 +163,7 @@ const UPDATE_PLAN_TOOL: Tool = {
               fields: {
                 type: 'object',
                 description:
-                  'fields to change (setExercise): name, sets, repMin, repMax, restSec, circuitRestSec, increment, bodyweight, group, weightCapLbs (heaviest load available; null clears it), stackSetting (true when the number is a numbered stack setting, not lbs)',
+                  'fields to change (setExercise): name, sets, repMin, repMax, restSec, circuitRestSec, increment, bodyweight, group, weightCapLbs (heaviest load available; null clears it), stackSetting (true when the number is a numbered stack setting, not lbs), shortSets (sets on a short day; 0 leaves the exercise to the full day only, null runs it the same on both), byVariant (what the A or B variant of the day changes, e.g. {"B": {"sets": 4, "shortSets": 4, "swapWith": "incline_bench"}}; a null field clears it, a null variant clears that variant, null clears both; push day only)',
               },
               exercise: {
                 type: 'object',
@@ -170,6 +175,30 @@ const UPDATE_PLAN_TOOL: Tool = {
         },
       },
       required: ['edits'],
+    },
+  },
+}
+
+/**
+ * The rules for which workout is up and what a session holds (lib/planRules).
+ * The schema is the rules table itself, so a rule added there is offered here.
+ */
+const UPDATE_RULES_TOOL: Tool = {
+  type: 'function',
+  function: {
+    name: 'update_rules',
+    description:
+      'Propose a change to the rules the app applies when it picks the next workout and decides what a session holds: the size a workout opens at, whether the abs or the neck sit out the day after they were trained and what fills the time, whether the full body day waits for a day off, which variant of a day runs, which side goes first, and how many days a week the core block and the pelvic tilt routine are asked for. Pass only the rules to change, each set to one of its options; their current values are in the system prompt under "Rules the app applies". Only call when the user asks for one of these to change. Nothing is saved until the user approves the proposal in the app. What one exercise does on a short day or in a variant is not a rule: that is update_plan setExercise (shortSets, byVariant).',
+    parameters: {
+      type: 'object',
+      properties: {
+        rules: {
+          type: 'object',
+          description: 'The rules to change, by key.',
+          properties: rulesToolProperties(),
+        },
+      },
+      required: ['rules'],
     },
   },
 }
@@ -596,6 +625,7 @@ export function ChatTab({
     if (!proposal || proposal.status !== 'pending') return
     if (approve) {
       if (proposal.kind === 'plan') updatePlan(proposal.next)
+      else if (proposal.kind === 'rules') void updateSettings({ ...settings, planRules: proposal.next })
       else if (proposal.kind === 'flex') {
         // The proposal carries every routine, so approving saves each one that
         // actually moved — a single reply can propose changes to both.
@@ -674,6 +704,7 @@ export function ChatTab({
           cardio: cardioEntries,
           cardioPlan: settings.cardioPlan,
           heightIn: settings.heightIn,
+          planRules: settings.planRules,
         }),
       },
       {
@@ -689,13 +720,14 @@ export function ChatTab({
     // A switched-off tool set isn't offered at all, so the coach can't reach for
     // it — the prompt tells it what's missing and which button turns it back on.
     const tools: Tool[] = [
-      ...(skills.planEdits ? [UPDATE_PLAN_TOOL, UPDATE_FLEX_TOOL] : []),
+      ...(skills.planEdits ? [UPDATE_PLAN_TOOL, UPDATE_FLEX_TOOL, UPDATE_RULES_TOOL] : []),
       FLAG_DISCOMFORT_TOOL,
       ...(skills.issues ? [owner ? REPORT_ISSUE_TOOL : SEND_FEEDBACK_TOOL] : []),
     ]
 
     let workingPlan = plan
     let workingFlex = flexPlans
+    let workingRules = settings.planRules
     const newTurns: Turn[] = []
     const show = () => setTurns([...base, ...newTurns])
     try {
@@ -743,6 +775,27 @@ export function ChatTab({
                   role: 'system',
                   content: 'the coach wants to change your stretch routine',
                   proposal: { kind: 'flex', next: res.plans, changes: res.applied, status: 'pending' },
+                })
+              }
+              resultMsg = JSON.stringify({
+                status: 'awaiting_approval',
+                proposed: res.applied,
+                errors: res.errors,
+                note: 'Nothing has been saved. The user must tap approve. Tell them what you proposed and that it is waiting on them.',
+              })
+            } else if (call.name === 'update_rules') {
+              const parsed = JSON.parse(call.arguments) as { rules?: RulesEdit }
+              const res = applyRuleEdits(workingRules, parsed.rules, {
+                plan: workingPlan,
+                profile: settings.profile,
+                today: toISODate(new Date()),
+              })
+              workingRules = res.rules
+              if (res.applied.length) {
+                newTurns.push({
+                  role: 'system',
+                  content: 'the coach wants to change your workout rules',
+                  proposal: { kind: 'rules', next: res.rules, changes: res.applied, status: 'pending' },
                 })
               }
               resultMsg = JSON.stringify({

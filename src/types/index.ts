@@ -79,6 +79,13 @@ export type WorkoutSession = {
    * before (or earlier today) — see lib/neckRest. Absent means the neck is in.
    */
   restNeck?: boolean
+  /**
+   * How each resting group's time is spent, where the person set it (see
+   * lib/planRules `absFill`). Pinned at start with the flags, so changing the
+   * rule mid-workout doesn't reshape a session already under way. Absent, a
+   * group fills the way its rule ships (lib/groupRest.RestRule.fill).
+   */
+  restFill?: Partial<Record<'restAbs' | 'restNeck', import('../lib/groupRest').RestFill>>
 }
 
 export type BodyWeightEntry = {

@@ -80,6 +80,7 @@ import { graduationNote } from '../lib/graduation'
 import { applyNotesEdit, type NotesEdit } from '../lib/discomfort'
 import { cardioDates, mergeCardio, type CardioEntry } from '../lib/cardio'
 import { activeDietDirection, setActiveCardioPlan, setActiveProfile } from '../lib/profileStore'
+import { setActiveRules } from '../lib/rulesStore'
 import { checkpointCelebration, newlyHitCheckpoints } from '../lib/cardioPlan'
 import { ownerFlavour } from '../lib/profile'
 import { stretchSessionDates } from '../lib/stretchRotation'
@@ -297,6 +298,7 @@ const Ctx = createContext<DataContextValue | null>(null)
 // profile's own rather than the shipped ones (see lib/profileStore).
 setActiveProfile(storage.loadSettings().profile)
 setActiveCardioPlan(storage.loadSettings().cardioPlan)
+setActiveRules(storage.loadSettings().planRules)
 setWeekStartDay(storage.loadSettings().weekStartDay)
 
 export function DataProvider({ children }: { children: ReactNode }) {
@@ -315,6 +317,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   // the profile through pure lib functions, and an effect would run after them.
   setActiveProfile(settings.profile)
   setActiveCardioPlan(settings.cardioPlan)
+  setActiveRules(settings.planRules)
   // The day weeks start on is read the same unnamed way (see lib/dates), so it
   // is a dependency of every memo below that sorts dates into weeks.
   setWeekStartDay(settings.weekStartDay)

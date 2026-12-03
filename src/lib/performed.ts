@@ -30,12 +30,23 @@ import { restsGroup, withoutGroup, type RestFlag, type RestRule } from './groupR
 /** Every group a session can rest, in the order the kebab offers them back. */
 export const REST_RULES: readonly RestRule[] = [ABS_REST, NECK_REST]
 
-export type PerformedShape = Pick<WorkoutSession, 'variant' | 'length' | 'startSide' | 'startSides' | RestFlag>
+export type PerformedShape = Pick<WorkoutSession, 'variant' | 'length' | 'startSide' | 'startSides' | 'restFill' | RestFlag>
 
-/** Which groups a session started on `today` rests, as the flags it pins. */
-export function restingFlags(rows: WorkoutRow[], plan: Plan, today: string): Pick<WorkoutSession, RestFlag> {
+/**
+ * Which groups a session started on `today` rests, as the flags it pins. A
+ * rule the person switched off (`enabled`, see lib/planRules.restEnabled) rests
+ * nothing.
+ */
+export function restingFlags(
+  rows: WorkoutRow[],
+  plan: Plan,
+  today: string,
+  enabled: (flag: RestFlag) => boolean = () => true,
+): Pick<WorkoutSession, RestFlag> {
   const flags: Pick<WorkoutSession, RestFlag> = {}
-  for (const rule of REST_RULES) if (restsGroup(rule, rows, plan, today)) flags[rule.flag] = true
+  for (const rule of REST_RULES) {
+    if (enabled(rule.flag) && restsGroup(rule, rows, plan, today)) flags[rule.flag] = true
+  }
   return flags
 }
 
@@ -45,7 +56,8 @@ export function performedExercises(day: DayPlan, s: PerformedShape): PlannedExer
   // A group that takes nothing for its time leaves first, from both the day being
   // run and the day a fill borrows from, so a fill that runs after it can't spend
   // its time on sets of a movement that is about to leave too.
-  const resting = REST_RULES.filter((r) => s[r.flag])
+  // The fill is the one the session pinned, where the person chose it.
+  const resting = REST_RULES.filter((r) => s[r.flag]).map((r) => ({ ...r, fill: s.restFill?.[r.flag] ?? r.fill }))
   const ordered = [...resting.filter((r) => r.fill === 'none'), ...resting.filter((r) => r.fill !== 'none')]
   for (const rule of ordered) {
     sized = withoutGroup(rule.isMember, sized, full, rule.fill)

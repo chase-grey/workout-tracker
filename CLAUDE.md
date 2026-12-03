@@ -356,6 +356,42 @@ block, the issue tooling. So:
   that hasn't joined or signed in sends nothing at all; never add a fetch that
   bypasses `api.isConfigured()`.
 
+## A rule about what to train is a setting
+
+Chase's ruling (2026-12-03): any rule that decides which workout is up, or
+which movements a session holds, can be set by the person and by the coach. It
+is never only a constant in the code.
+
+- **A rule is a row of `RULE_SPECS`** (`src/lib/planRules.ts`): the size a
+  workout opens at, the abs and the neck resting the day after they trained and
+  what fills the abs' time, full body waiting for a day off, which variant of
+  a day runs, which side leads, the core days and the pelvic tilt days a week.
+  Settings draws one control per row (`settings/RulesSection`, under
+  workouts), the coach's `update_rules` tool takes the same rows
+  (`lib/ruleTools`) and its prompt lists how each stands. A new rule goes in
+  the table and is read through `rulesOf`; it then has all three.
+- **What is stored is only what was changed** (`Settings.planRules`, synced),
+  so an untouched rule keeps its shipped default. The default is today's
+  behaviour for the owner; a default that is only true of the shipped plan is
+  written that way (full body is not held back on a starter plan, whose third
+  day is not a full body day).
+- **A rule that shapes one exercise is a field of the exercise**, set with
+  `setExercise` from the plan editor and by the coach: its sets on a short day
+  (`shortSets`) and what a day's B variant changes (`byVariant`). Once set
+  they are the person's (`shapeSetByUser`) and hold through the plan merge and
+  a revision bump. A new such field joins `planTools.SHAPE_FIELDS`.
+- **A session pins the rules it started under** (the flags, `restFill`, the
+  variant, the sides), so a rule changed mid-workout waits for the next one.
+- A control is shown only where the person's plan gives the rule something to
+  act on (`RuleSpec.applies`).
+- Not settable yet, and Chase's call whether they should be: making or
+  breaking up a circuit in the plan editor, giving a day other than push an A
+  and a B, and which stretch routines wait on `ready?`.
+
+`planRules.test.ts` fails on a rule with no row, a rest rule with no switch, a
+row the coach's tool lacks, and a shape field `setExercise` won't take.
+`npm run shots -- settings rules` draws the controls and an exercise's fields.
+
 ## The owner hears of every new account
 
 Chase's ruling (2026-11-25): anyone can make an account and it works right

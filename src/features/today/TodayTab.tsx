@@ -15,7 +15,8 @@ import { nextLiftDay } from '../../lib/liftRotation'
 import { FLEX_ROUTINES, type FlexRoutineKey } from '../../config/flexRoutines'
 import type { DayType } from '../../types'
 import { MdPhotoCamera } from 'react-icons/md'
-import { weeklyAbsDays, WEEKLY_ABS_GOAL } from '../../lib/weeklyAbs'
+import { weeklyAbsDays } from '../../lib/weeklyAbs'
+import { rulesOf } from '../../lib/planRules'
 import { hasPillar, ownerFlavour, readsBodyFat, weighsIn } from '../../lib/profile'
 import { nextStretchUp } from '../../lib/dailyRoutine'
 import { cardioSummary } from '../../lib/cardio'
@@ -136,7 +137,13 @@ export function TodayTab({ onStart, onStartStretch, onStartAbs }: Props) {
   // isn't training and never changes this. The border is only a hint — every
   // button is as live as it looks, and starts its session.
   const liftDays = dayOrder(plan).filter((t) => plan[t].exercises.length > 0)
-  const nextDay: DayType | null = nextLiftDay(trainingSessions(workouts), todayISO, liftDays)
+  const rules = rulesOf(settings.planRules, { plan, profile, today: todayISO })
+  const nextDay: DayType | null = nextLiftDay(
+    trainingSessions(workouts),
+    todayISO,
+    liftDays,
+    rules.fullBodyHold === 'on',
+  )
 
   // The stretch that's up next: a routine owed by the day (the pelvic tilt
   // corrective, five days of seven) until today's is done, and otherwise the next
@@ -145,7 +152,7 @@ export function TodayTab({ onStart, onStartStretch, onStartAbs }: Props) {
   const routines = stretchRoutinesFor(profile)
   const nextStretch: FlexRoutineKey | null = nextStretchUp(routines, flexEntries, todayISO)
   const abDays = weeklyAbsDays(workouts, plan, todayISO)
-  const absRemaining = Math.max(0, WEEKLY_ABS_GOAL - abDays.length)
+  const absRemaining = Math.max(0, rules.coreDays - abDays.length)
 
   // Whatever is up next leads its own kind: it's the button you're likelier to
   // want, so it's the first one your eye and thumb land on, and the rest keep

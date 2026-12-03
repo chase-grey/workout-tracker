@@ -28,6 +28,7 @@ import { useSignups } from '../../store/useSignups'
 import { ownerFlavour } from '../../lib/profile'
 import { issueToken } from '../../lib/issueToken'
 import { PlanEditor } from './PlanEditor'
+import { RulesSection } from './RulesSection'
 import { GuideSection } from './GuideSection'
 import { APP_COMMIT, APP_BUILD_TIME, checkForUpdate, showUpdateToast, useAppUpdate } from '../../lib/version'
 import { LABEL_MODES, labelModeFor } from '../../lib/controlLabels'
@@ -398,6 +399,7 @@ export function SettingsTab({
             <PlanSetupSection />
             <AiPlanSection />
             <PasteCoachSection />
+            <RulesSection />
             <PlanEditor />
           </Group>
 

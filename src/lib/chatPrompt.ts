@@ -17,6 +17,8 @@ import {
 import type { CardioEntry } from './cardio'
 import { circuitRounds, circuitTitle, dayEntries, roundsLabel } from './circuitEntry'
 import { describeCardioPlan, planActive, type CardioPlan } from './cardioPlan'
+import type { StoredRules } from './planRules'
+import { renderRules } from './ruleTools'
 
 /** Format one set as "weightxreps" (e.g. "135x8"), or "BWxreps" when weight is blank. */
 function formatSet(row: WorkoutRow): string {
@@ -103,8 +105,23 @@ function renderPlan(plan: Plan, owner: boolean): string {
           : ex.shortSets <= 0
             ? ' [full-length day only — left out of the short form]'
             : ` [${ex.shortSets} sets in the short form]`
+      // A day that runs two variants changes some exercises between them: said
+      // per exercise, or the coach reads a B day's four sets of flat bench as a
+      // departure from the three the plan lists.
+      const variant = (['A', 'B'] as const)
+        .flatMap((v) => {
+          const o = ex.byVariant?.[v]
+          if (!o) return []
+          const parts = [
+            ...(o.sets != null ? [`${o.sets} sets`] : []),
+            ...(o.shortSets != null ? [`${o.shortSets} in the short form`] : []),
+            ...(o.swapWith ? [`trades places with ${exerciseName(o.swapWith)}`] : []),
+          ]
+          return parts.length ? [` [variant ${v}: ${parts.join(', ')}]`] : []
+        })
+        .join('')
       lines.push(
-        `${indent}- ${ex.name}: ${ex.sets} x ${repRangeLabel(ex)} ${unit}, ${ex.restSec}s rest${optional}${shared}${paired}${circuit}${ladder}${stack}${short}`,
+        `${indent}- ${ex.name}: ${ex.sets} x ${repRangeLabel(ex)} ${unit}, ${ex.restSec}s rest${optional}${shared}${paired}${circuit}${ladder}${stack}${short}${variant}`,
       )
     }
   }
@@ -206,6 +223,7 @@ function renderTools(skills: CoachSkills, owner: boolean): string[] {
     uses.push(
       'update_plan to edit the workout plan',
       'update_flex_routine to edit either of the two stretch routines',
+      'update_rules to change the rules the app applies when it picks a workout and decides what is in it',
     )
   }
   uses.push('flag_discomfort to note that a joint felt off during a logged exercise')
@@ -230,6 +248,8 @@ function renderTools(skills: CoachSkills, owner: boolean): string[] {
     lines.push(
       `Each editing tool changes only the thing it names, and nothing else in the app is editable from this chat. Goals and their target angles or weights, charts, streaks, screens, and app behaviour all live in the code. ${elsewhere}`,
       ``,
+      `The rules under "Rules the app applies" below are the exception to app behaviour living in the code: each is a setting, changed with update_rules (or by the user in Settings, under workouts). How many sets an exercise gets on a short day, whether it is on the short day at all, and what a day's A or B variant changes about it are fields of the exercise, changed with update_plan's setExercise (shortSets, byVariant). A request like "stop skipping my abs", "always start me on the full workout" or "leave the curls out of the short day" is one of these, not something for the developer.`,
+      ``,
       ...(owner
         ? [
             `A movement done with a dumbbell in each hand logs the pair's total, so its weight step is 10 lbs and never 5: the rack moves in 5s and both hands change at once. The heaviest dumbbell available is ${DUMBBELL_MAX_LBS} lbs, so no paired movement can ever be given more than ${DUMBBELL_MAX_LBS * 2} lbs total — never suggest more; once a lift is there, the only way up is reps, and a strength goal on it is reached by reps at that weight rather than by a heavier single. Give any such exercise you add \`increment: 10\` and \`weightCapLbs: ${DUMBBELL_MAX_LBS * 2}\`, and never talk about a 5-lb jump on one of the paired movements marked in the plan below.`,
@@ -244,7 +264,7 @@ function renderTools(skills: CoachSkills, owner: boolean): string[] {
     )
   } else {
     lines.push(
-      'Plan editing is switched off in this conversation. You cannot change the workout plan or the stretch routines, and must not describe a change to either as made or proposed. If the user asks for one, tell them to turn on the "edit plan" button above the message box and ask again.',
+      'Plan editing is switched off in this conversation. You cannot change the workout plan, the stretch routines or the rules the app applies, and must not describe a change to any of them as made or proposed. If the user asks for one, tell them to turn on the "edit plan" button above the message box and ask again.',
       ``,
     )
   }
@@ -257,7 +277,7 @@ function renderTools(skills: CoachSkills, owner: boolean): string[] {
   }
 
   const proposing = [
-    ...(skills.planEdits ? ['update_plan', 'update_flex_routine'] : []),
+    ...(skills.planEdits ? ['update_plan', 'update_flex_routine', 'update_rules'] : []),
     'flag_discomfort',
   ]
   lines.push(
@@ -362,6 +382,8 @@ export function buildSystemPrompt(input: {
   /** The cardio goal and its plan, when one is being followed (see lib/cardioPlan). */
   cardioPlan?: CardioPlan
   heightIn?: number
+  /** The rules as the person has set them (see lib/planRules); absent, they are as shipped. */
+  planRules?: StoredRules
 }): string {
   const { today, plan, workouts, bodyWeights, streaks, skills, profile } = input
   const todayISO = toISODate(today)
@@ -393,6 +415,15 @@ export function buildSystemPrompt(input: {
         ]
       : []
 
+  // What decides which workout is up and what is in it, beyond the plan itself.
+  // The coach reads logs shaped by these (a day with no abs, a short day), and
+  // can change them, so it is told how each stands.
+  const ruleLines = renderRules(input.planRules, { plan, profile, today: todayISO })
+  const rulesBlock =
+    ruleLines.length > 0
+      ? [`## Rules the app applies`, `Each is a setting, shown as key = current value (its options).`, ...ruleLines, ``]
+      : []
+
   return [
     "You are a fitness assistant for a single user. Answer using the user's actual training data below. Be concise, practical, and specific — reference their real numbers, exercises, and trends. If the data does not cover a question, say so briefly.",
     ``,
@@ -413,6 +444,7 @@ export function buildSystemPrompt(input: {
           ``,
         ]
       : []),
+    ...rulesBlock,
     `## Body weight (last 90 days)`,
     renderBodyWeights(recentWeights),
     ``,

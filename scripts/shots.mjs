@@ -434,6 +434,50 @@ const APP_FLOWS = [
     },
   },
   {
+    // The rules for which workout is up and what a session holds (lib/planRules):
+    // every control Settings draws from the rules table, then one exercise of
+    // the push day opened to its short-day and variant fields.
+    family: 'settings',
+    ids: ['settings/rules', 'settings/rules-lower', 'settings/rules-exercise'],
+    async run({ page, take, note }) {
+      if (!(await page.eval(pressJs('settings', false)))) return note('settings: no tab button')
+      const toLabel = (text) => `(() => {
+        const l = [...document.querySelectorAll('label')].find((l) => l.textContent.trim() === ${JSON.stringify(text)})
+        if (!l) return false
+        l.scrollIntoView({ block: 'start' })
+        return true
+      })()`
+      let there = false
+      for (let i = 0; i < 20 && !there; i++) {
+        await sleep(400)
+        there = await page.eval(toLabel('workout size'))
+      }
+      if (!there) return note('settings: no workout rules')
+      await sleep(300)
+      await take('settings/rules')
+      // A control cut off at either side would be a label too long for a phone.
+      const wide = await page.eval(`[...document.querySelectorAll('[role="group"] button')].some((b) => b.scrollWidth > b.clientWidth + 1)`)
+      if (wide) note('settings: a rule option does not fit its button')
+      if (await page.eval(toLabel('side that goes first'))) {
+        await sleep(300)
+        await take('settings/rules-lower')
+      } else note('settings: no "side that goes first" rule')
+      if (!(await page.eval(pressJs('push', false)))) return note('settings: no push day in the plan editor')
+      await sleep(400)
+      if (!(await page.eval(pressJs('flat bench press', false)))) return note('settings: no flat bench press in the push day')
+      await sleep(400)
+      const fields = await page.eval(`(() => {
+        const l = [...document.querySelectorAll('label')].find((l) => l.textContent.trim().startsWith('short day sets'))
+        if (!l) return false
+        l.scrollIntoView({ block: 'center' })
+        return true
+      })()`)
+      if (!fields) return note('settings: an open exercise has no short day sets')
+      await sleep(300)
+      await take('settings/rules-exercise')
+    },
+  },
+  {
     // The owner's notices of new accounts: the dot on the way in, one waiting,
     // three waiting, and a decline asking for its second tap. The accounts are
     // made up, and put where the app keeps its last read of them; the backend

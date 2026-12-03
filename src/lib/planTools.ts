@@ -2,12 +2,15 @@ import type { DayType } from '../types'
 import {
   DAY_TYPES,
   DEFAULT_PLAN,
+  VARIANT_DAY_TYPES,
   dayOrder,
   exerciseName,
   withDayOrder,
   type DayPlan,
   type Plan,
   type PlannedExercise,
+  type VariantKey,
+  type VariantOverride,
 } from '../config/plan'
 import { keepPairsTogether, pairKeys, withPartner } from './pairedSides'
 import { circuitMembers, circuitRunKeys, circuitTitle } from './circuitEntry'
@@ -40,6 +43,18 @@ export type PlanEdit =
         circuitRestSec?: number | null
         /** The heaviest load there is (see PlannedExercise.weightCapLbs); `null` clears it. */
         weightCapLbs?: number | null
+        /**
+         * Sets in the day's short form (see PlannedExercise.shortSets): `0` leaves
+         * it to the full day, `null` runs it the same in both.
+         */
+        shortSets?: number | null
+        /**
+         * What a variant of the day changes about this exercise (see
+         * VariantOverride). A `null` field clears that one, a `null` variant
+         * clears everything it changes, and `null` for the whole thing makes
+         * the exercise the same in both.
+         */
+        byVariant?: Partial<Record<VariantKey, VariantFields | null>> | null
       }
     }
   | {
@@ -71,6 +86,17 @@ export type PlanEdit =
    * `day`.
    */
   | { op: 'reorderDays'; days: DayType[] }
+
+/** One variant's changes as an edit names them: a number sets, `null` clears. */
+export type VariantFields = { sets?: number | null; shortSets?: number | null; swapWith?: string | null }
+
+/**
+ * The fields of an exercise that decide whether and how it shows up in a
+ * session, beyond its own sets. Each is settable through `setExercise`, so
+ * through the plan editor and the coach alike; `planTools.test.ts` holds the
+ * list against {@link applyPlanEdits}.
+ */
+export const SHAPE_FIELDS = ['shortSets', 'byVariant'] as const
 
 /** The set of valid edit ops, exported for prompting the assistant. */
 export const PLAN_EDIT_OPS = [
@@ -192,6 +218,50 @@ function circuitPhrase(stations: readonly PlannedExercise[]): string {
   return `the ${title}${/circuit/i.test(title) ? '' : ' circuit'} (${names.join(', ')})`
 }
 
+type VariantEdit = Partial<Record<VariantKey, VariantFields | null>> | null
+
+/**
+ * Write a `byVariant` edit onto `exercise`: each named field set or cleared,
+ * a variant left with nothing dropped, and the whole record dropped when both
+ * are. Returns what was wrong with the edit, if anything; the fields that were
+ * right are still applied.
+ */
+function setVariants(exercise: PlannedExercise, value: VariantEdit, day: readonly PlannedExercise[]): string | null {
+  let problem: string | null = null
+  exercise.shapeSetByUser = true
+  if (value === null) {
+    delete exercise.byVariant
+    return null
+  }
+  if (typeof value !== 'object') return 'byVariant needs A and/or B'
+  const next: Partial<Record<VariantKey, VariantOverride>> = { ...exercise.byVariant }
+  for (const variant of ['A', 'B'] as const) {
+    if (!(variant in value)) continue
+    const fields = value[variant]
+    if (fields === null) {
+      delete next[variant]
+      continue
+    }
+    if (!fields || typeof fields !== 'object') continue
+    const o: VariantOverride = { ...next[variant] }
+    for (const count of ['sets', 'shortSets'] as const) {
+      const n = fields[count]
+      if (n === null) delete o[count]
+      else if (isValidNumber(n)) o[count] = Math.floor(n)
+    }
+    if (fields.swapWith === null) delete o.swapWith
+    else if (typeof fields.swapWith === 'string') {
+      if (fields.swapWith !== exercise.key && day.some((e) => e.key === fields.swapWith)) o.swapWith = fields.swapWith
+      else problem = `no exercise "${fields.swapWith}" to trade places with`
+    }
+    if (Object.keys(o).length) next[variant] = o
+    else delete next[variant]
+  }
+  if (Object.keys(next).length) exercise.byVariant = next
+  else delete exercise.byVariant
+  return problem
+}
+
 /** Produce a key unique within `existingKeys`, appending _2, _3, ... on collision. */
 function uniqueKey(base: string, existingKeys: Set<string>): string {
   const root = base || 'exercise'
@@ -296,6 +366,28 @@ export function applyPlanEdits(
               exercise.weightCapLbs = value
               exercise.loadSetByUser = true
             }
+            continue
+          }
+          // The short count and the variant deltas are the user's own once set
+          // here, so the plan merge stops taking them from the defaults (see
+          // shapeSetByUser).
+          if (field === 'shortSets') {
+            if (value === null) {
+              delete exercise.shortSets
+              exercise.shapeSetByUser = true
+            } else if (isValidNumber(value)) {
+              exercise.shortSets = Math.floor(value)
+              exercise.shapeSetByUser = true
+            }
+            continue
+          }
+          if (field === 'byVariant') {
+            if (!(VARIANT_DAY_TYPES as string[]).includes(edit.day)) {
+              errors.push(`${edit.day} does not run A/B variants, so "${edit.key}" cannot be given one`)
+              continue
+            }
+            const bad = setVariants(exercise, value as VariantEdit, dayPlan.exercises)
+            if (bad) errors.push(`${bad} ("${edit.key}" on ${edit.day})`)
             continue
           }
           if (field === 'stackSetting') {

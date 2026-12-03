@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { v4 as uuid } from 'uuid'
 import type { DayType, SetLog, WorkoutSession } from '../../types'
 import type { PlannedExercise } from '../../config/plan'
@@ -17,6 +17,7 @@ import { soloExercise } from '../../lib/soloSession'
 import { restoreGroup, type RestRule } from '../../lib/groupRest'
 import { performedExercises, restingFlags } from '../../lib/performed'
 import type { Arrangement } from '../../lib/arrangement'
+import { leadSides, pinnedVariant, restEnabled, rulesOf, type PlanRules } from '../../lib/planRules'
 
 /**
  * Owns the in-progress workout session, mirrored to localStorage so a mid-gym
@@ -25,8 +26,14 @@ import type { Arrangement } from '../../lib/arrangement'
  */
 export function useActiveSession() {
   const { plan, workouts, settings } = useData()
-  // The size a workout opens at: the profile's choice, else short as always.
-  const defaultLength: SessionLength = settings.profile?.strength?.length ?? 'short'
+  // The rules in force (lib/planRules): the size a workout opens at, which
+  // groups rest, which variant and which side lead. Read when a session starts
+  // and pinned on it, so a rule changed mid-workout waits for the next one.
+  const rulesText = JSON.stringify(
+    rulesOf(settings.planRules, { plan, profile: settings.profile, today: toISODate(new Date()) }),
+  )
+  const rules = useMemo(() => JSON.parse(rulesText) as PlanRules, [rulesText])
+  const defaultLength: SessionLength = rules.size
   const [session, setSession] = useState<WorkoutSession | null>(() => storage.loadActiveSession())
 
   // Mirror the session from here rather than from inside the state updaters.
@@ -62,16 +69,19 @@ export function useActiveSession() {
       // starter template's — would otherwise be stamped A and B in turn and have
       // its progression read from every other session.
       const hasVariants = plan[dayType].exercises.some((e) => e.byVariant)
-      const chosen = hasVariants ? variant ?? nextVariant(workouts, dayType) ?? undefined : undefined
+      const chosen = hasVariants
+        ? variant ?? pinnedVariant(rules) ?? nextVariant(workouts, dayType) ?? undefined
+        : undefined
       // Whichever arm didn't lead a movement the last time it was trained, on any
-      // day, leads it today.
-      const startSides = nextStartSides(workouts)
+      // day, leads it today, unless one side was named to always lead.
+      const startSides = leadSides(nextStartSides(workouts), rules)
       const date = toISODate(new Date())
       // A group trained yesterday (or already today) sits this one out — the abs'
       // time goes to the rest of the day (see lib/absRest, lib/groupRest). The
       // kebab can bring each one back.
-      const resting = restingFlags(workouts, plan, date)
-      const planned = performedExercises(plan[dayType], { variant: chosen, length, startSides, ...resting })
+      const resting = restingFlags(workouts, plan, date, restEnabled(rules))
+      const restFill = resting.restAbs ? { restAbs: rules.absFill } : undefined
+      const planned = performedExercises(plan[dayType], { variant: chosen, length, startSides, restFill, ...resting })
       // Read as a batch rather than one lift at a time, so the exercises that
       // share a load (the tricep pair) prefill with one weight between them.
       const targets = nextTargets(workouts, planned, {
@@ -90,6 +100,7 @@ export function useActiveSession() {
         startSides,
         length,
         ...resting,
+        ...(restFill ? { restFill } : {}),
         exercises: planned.map((e) => {
           const target = targets.get(e.key) ?? { weightLbs: null, reps: e.repMin }
           const sets: SetLog[] = Array.from({ length: e.sets }, (_, i) => ({
@@ -102,7 +113,7 @@ export function useActiveSession() {
         }),
       })
     },
-    [plan, workouts, defaultLength],
+    [plan, workouts, defaultLength, rules],
   )
 
   // A workout of one movement, for the goal that movement settles (see

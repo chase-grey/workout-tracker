@@ -17,12 +17,7 @@ import { DEFAULT_STRENGTH, rebuildPlan } from '../../config/planTemplates'
 import { DEFAULT_MINUTES, buildPlan, fitStatus } from '../../lib/planBuilder'
 import { PressButton, SETTINGS_BUTTON, SETTINGS_LABEL } from './PressButton'
 
-const SIZES: { value: 'full' | 'short'; label: string }[] = [
-  { value: 'full', label: 'full' },
-  { value: 'short', label: 'short' },
-]
-
-function Choice<T extends string | number>({
+export function Choice<T extends string | number>({
   label,
   value,
   options,
@@ -53,8 +48,8 @@ function Choice<T extends string | number>({
 
 /**
  * The plan questions from the welcome flow, kept with the profile: what the
- * plan was built from, the size a workout opens at, and a way to build it
- * again from changed answers. Rebuilding replaces the plan — what was added to
+ * plan was built from, and a way to build it again from changed answers. The
+ * size a workout opens at is one of the rules (see RulesSection). Rebuilding replaces the plan — what was added to
  * it by hand stays (see planTemplates.rebuildPlan) — so it waits on a confirm.
  * Only for someone else's profile: the owner's plan is their own programme.
  */
@@ -76,10 +71,6 @@ export function PlanSetupSection() {
   }, [draft])
 
   if (!profile || ownerFlavour(profile) || !hasPillar(profile, 'strength')) return null
-
-  const size = saved.length ?? 'short'
-  const setSize = (length: 'full' | 'short') =>
-    void updateSettings({ ...settings, profile: { ...profile, strength: { ...saved, length } } })
 
   const edit = (patch: Partial<StrengthSetup>) => setDraft({ ...answers, ...patch })
   const toggleFocus = (m: Muscle) => {
@@ -115,8 +106,6 @@ export function PlanSetupSection() {
             rebuild
           </PressButton>
         </div>
-        <label className={SETTINGS_LABEL}>workout size</label>
-        <Choice label="workout size" value={size} options={SIZES} onChange={setSize} />
       </section>
     )
   }

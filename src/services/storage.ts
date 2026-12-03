@@ -28,6 +28,7 @@ import type { MetricKey } from '../lib/weekPace'
 import type { CardioEntry } from '../lib/cardio'
 import type { CalendarPins, WeekCalendarView, WeekPins } from '../lib/weekCalendar'
 import type { CardioPlan } from '../lib/cardioPlan'
+import type { StoredRules } from '../lib/planRules'
 
 const KEYS = {
   settings: 'wt.settings',
@@ -288,6 +289,12 @@ export type Settings = {
    * target applying to them unchanged. Synced: it's the account's, not the phone's.
    */
   profile?: Profile
+  /**
+   * The rules for which workout is up and what a session holds, where they
+   * were changed from how they ship (see lib/planRules). Synced: they're the
+   * account's, like the plan they act on.
+   */
+  planRules?: StoredRules
   /**
    * The order of the buttons at the foot of Today, and the ones taken off it
    * (see lib/homeTiles). Unset is the default grouping.

@@ -217,6 +217,14 @@ export type PlannedExercise = {
   shortSets?: number
   /** Per-variant deltas; absent means the exercise is identical in both. */
   byVariant?: Partial<Record<VariantKey, VariantOverride>>
+  /**
+   * The short count ({@link shortSets}) and the variant deltas ({@link byVariant})
+   * were set by the user, in the plan editor or through the coach, so the plan
+   * merge keeps them rather than taking the defaults' (see mergeDayExercises).
+   * Absent, both follow the defaults as program design. Set by lib/planTools
+   * whenever either is edited, the way {@link loadSetByUser} is for the load.
+   */
+  shapeSetByUser?: boolean
 }
 
 export type DayPlan = {
@@ -1377,6 +1385,19 @@ function userLoad(
 }
 
 /**
+ * The short count and the variant deltas a stored exercise carries through the
+ * merge: its own once they were set by the user ({@link PlannedExercise.shapeSetByUser}),
+ * else the defaults', as program design.
+ */
+function userShape(
+  stored: PlannedExercise,
+  def: PlannedExercise,
+): Pick<PlannedExercise, 'shortSets' | 'byVariant'> & Partial<Pick<PlannedExercise, 'shapeSetByUser'>> {
+  if (!stored.shapeSetByUser) return { shortSets: def.shortSets, byVariant: def.byVariant }
+  return { shortSets: stored.shortSets, byVariant: stored.byVariant, shapeSetByUser: true }
+}
+
+/**
  * Merge the default exercise list into a stored day's list: the user's own
  * exercises (with their edits and ordering) are kept untouched, and any default
  * exercise the stored day is missing — e.g. a newly shipped move like Lateral
@@ -1419,7 +1440,7 @@ function mergeDayExercises(
       .filter((e) => !goneSet.has(e.key))
       .map((d) => {
         const s = storedByKey.get(d.key)
-        return s?.loadSetByUser ? { ...d, ...userLoad(s, d) } : { ...d }
+        return { ...d, ...(s?.loadSetByUser ? userLoad(s, d) : {}), ...(s ? userShape(s, d) : {}) }
       })
     return [...adopted, ...custom]
   }
@@ -1433,7 +1454,8 @@ function mergeDayExercises(
   // The structural fields (circuit, sharedLoad, dumbbellPair, side, byVariant,
   // shortSets, repsOnly, weightCapLbs, stackSetting, repLadder, timed, roundScreen) are program design
   // rather than user preference, and the plan editor doesn't expose them, so they
-  // always come from the defaults — otherwise a stored day would never pick up
+  // come from the defaults (the short count and the variant deltas only until the
+  // user sets them, see userShape) — otherwise a stored day would never pick up
   // the arm circuit, the raise's shared pin, which arm a raise trains, the push A/B
   // split, the calf machine's ceiling, that a movement climbs in reps because it
   // can't be loaded, that a plank is held for seconds rather than counted in reps,
@@ -1462,8 +1484,8 @@ function mergeDayExercises(
       sharedLoad: def.sharedLoad,
       dumbbellPair: def.dumbbellPair,
       side: def.side,
-      byVariant: def.byVariant,
-      shortSets: def.shortSets,
+      // Unless they were set by the user, which makes them the user's own.
+      ...userShape(e, def),
       repsOnly: def.repsOnly,
       // Unless they were set in the plan editor, which makes them the user's own.
       ...userLoad(e, def),

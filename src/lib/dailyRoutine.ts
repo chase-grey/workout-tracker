@@ -12,10 +12,12 @@
  */
 
 import { FLEX_ROUTINES, type FlexRoutineKey } from '../config/flexRoutines'
-import { addDaysISO, weekStartISO } from './dates'
+import { toISODate, weekStartISO } from './dates'
 import type { FlexEntry } from './flex'
 import { stretchRotationFor } from './flexSkills'
 import { completedRoutinesOf, lastStretchRoutine } from './stretchRotation'
+import { owedDays } from './planRules'
+import { activeRules } from './rulesStore'
 
 /** Whether a routine is owed by the day rather than trained in turn. */
 export const isDailyRoutine = (routine: FlexRoutineKey): boolean => FLEX_ROUTINES[routine].weeklyDays != null
@@ -37,13 +39,11 @@ export function dailyStretchDays(skills: FlexRoutineKey[], week: string): number
 /**
  * The days `routine` is owed in the week starting `week`: the newest number
  * whose `from` falls in that week or an earlier one, and 0 for a routine that
- * takes turns or a week from before it was owed at all.
+ * takes turns or a week from before it was owed at all. The person's own number
+ * (the pelvic tilt days rule, see lib/planRules) is read after the shipped one.
  */
 export function routineWeeklyDays(routine: FlexRoutineKey, week: string): number {
-  const lastDay = addDaysISO(week, 6)
-  let days = 0
-  for (const d of FLEX_ROUTINES[routine].weeklyDays ?? []) if (d.from <= lastDay) days = d.days
-  return days
+  return owedDays(activeRules(), routine, week)
 }
 
 /** The dates in `today`'s week, up to today, on which `routine` was finished. Oldest first. */
@@ -77,18 +77,28 @@ export function dailyStanding(
  * place. With none, it's the next in the rotation.
  */
 export function nextStretchUp(skills: FlexRoutineKey[], entries: FlexEntry[], today: string): FlexRoutineKey | null {
-  const daily = skills.filter(isDailyRoutine)
+  const daily = owedThisWeek(skills, today)
   if (daily.length > 0) {
     return daily.find((r) => dailyStanding(entries, r, today)?.owedToday) ?? null
   }
   return stretchRotationFor(skills, lastStretchRoutine(entries))[0] ?? null
 }
 
+/** The daily routines among `skills` that this week owes any days. Set to none, one takes turns like the rest. */
+function owedThisWeek(skills: FlexRoutineKey[], today: string): FlexRoutineKey[] {
+  const week = weekStartISO(today)
+  return skills.filter((r) => isDailyRoutine(r) && routineWeeklyDays(r, week) > 0)
+}
+
 /**
  * The routines planned stretch sessions are drawn from, the one up next first:
  * the daily routines where there are any, the rotation otherwise.
  */
-export function plannedStretchRotation(skills: FlexRoutineKey[], entries: FlexEntry[]): FlexRoutineKey[] {
-  const daily = skills.filter(isDailyRoutine)
+export function plannedStretchRotation(
+  skills: FlexRoutineKey[],
+  entries: FlexEntry[],
+  today: string = toISODate(new Date()),
+): FlexRoutineKey[] {
+  const daily = owedThisWeek(skills, today)
   return daily.length > 0 ? daily : stretchRotationFor(skills, lastStretchRoutine(entries))
 }

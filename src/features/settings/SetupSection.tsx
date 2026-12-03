@@ -216,6 +216,7 @@ export function PasteCoachSection() {
         profile: settings.profile,
         cardio: cardioEntries,
         heightIn: settings.heightIn,
+        planRules: settings.planRules,
       }),
     ].join('\n')
     try {

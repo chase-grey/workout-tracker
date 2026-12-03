@@ -18,6 +18,8 @@
  * body stays owed through that — it is still the longest-waiting day tomorrow,
  * and takes the suggestion on the first day that follows a rest day. Nothing is
  * held back the day after a full body session; the rotation just carries on.
+ * The condition is a rule the person can switch off (lib/planRules), which
+ * leaves the plain longest-waiting turn.
  *
  * Read off logged history rather than a stored pointer, so it survives a
  * reinstall and agrees across devices. Only lifting counts: a stretch, a cardio
@@ -38,7 +40,13 @@ export type RotationSession = { date: string; dayType: DayType }
  * @param today    YYYY-MM-DD
  * @param order    the days on offer, in the order they're offered
  */
-export function nextLiftDay(sessions: RotationSession[], today: string, order: DayType[]): DayType | null {
+export function nextLiftDay(
+  sessions: RotationSession[],
+  today: string,
+  order: DayType[],
+  /** Whether full body waits for a day off (the `fullBodyHold` rule, see lib/planRules). */
+  holdFullBody = true,
+): DayType | null {
   if (order.length === 0) return null
 
   // Where each day was last trained: its date, and its place in the log to
@@ -62,6 +70,6 @@ export function nextLiftDay(sessions: RotationSession[], today: string, order: D
     return la.date === lb.date ? la.seq - lb.seq : la.date < lb.date ? -1 : 1
   })
 
-  if (byWait[0] === 'fullbody' && liftedSinceYesterday && byWait.length > 1) return byWait[1]
+  if (holdFullBody && byWait[0] === 'fullbody' && liftedSinceYesterday && byWait.length > 1) return byWait[1]
   return byWait[0]
 }
