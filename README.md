@@ -251,9 +251,10 @@ It's gated by a shared token, so only you can file.
 `npm run autofix` watches for issues labelled `auto-fix` and hands each to your
 local `claude`, which writes the fix in a **dedicated git worktree** (`.autofix/`,
 never your live checkout). The harness then audits the change, typechecks it, runs
-the suite in a sandbox, pushes it to `autofix/issue-<n>` and **opens a pull
-request**. Merging the PR is yours to do — GitHub's mobile app is enough — and the
-merge closes the issue and deploys. Until then the issue reads `review` in the app.
+the suite in a sandbox, pushes it to `autofix/issue-<n>`, **opens a pull request
+and merges it**. The merge closes the issue and deploys. `AUTOFIX_MERGE=0` in `.env`
+leaves the request open for you to merge instead, and the issue reads `review` in
+the app until you do.
 
 It runs **locally, not as a GitHub Action**, on purpose: the `claude` here is signed
 in with an Epic work account, and that credential must never go into a public repo's
@@ -264,13 +265,13 @@ the fixer alongside the dev server by default (`AUTOFIX=0` opts out).
 **One-time setup:**
 
 1. Put the same fine-grained PAT in `.env` as `GITHUB_ISSUE_TOKEN` — the local fixer
-   additionally needs **Contents: Read/Write** (to push the fix branch) and **Pull
-   requests: Read/Write** (to open the PR).
+   additionally needs **Contents: Read/Write** (to push the fix branch and merge it)
+   and **Pull requests: Read/Write** (to open the PR and merge it).
 2. Run `npm run autofix` (or `npm run dev:phone`). Coach-filed issues
    already carry the labels it looks for. To hand it an issue raised any other way,
    open the issue yourself and label it both `from-app` and `auto-fix` — it will not
    touch an issue opened by anyone else, whatever its labels.
-3. To send a reviewed fix back for another go, take `autofix-review` off the issue
+3. To send a fix left for review back for another go, take `autofix-review` off the issue
    and put `auto-fix` back. The next run force-pushes the same branch, and the open
    PR follows it.
 
@@ -287,12 +288,14 @@ hostile, and the controls are in the harness, not in the prompt:
 | **What it can see** | The worktree and the issue. The `.env` this script loads is stripped from the child's environment, with anything else named like a credential. |
 | **What may change** | `src/`, `public/`, `index.html` and the top-level `.md` docs. A diff that touches anything else — build config, `scripts/`, workflows, `.claude/`, `CLAUDE.md`, the backend — adds a symlink, imports a Node built-in into browser code, or contains anything credential-shaped is rejected **before** anything in the tree is executed. |
 | **How the tests run** | Under Node's permission model: reads confined to the worktree and `node_modules`, writes to one scratch dir, no child processes. The flags are forwarded into vitest's worker threads, which otherwise run unsandboxed. |
-| **What ships** | Nothing, on its own. The fix is a branch and a pull request; `main` moves when you merge. |
+| **What ships** | A fix that passed all of the above, on its own: the harness merges its pull request, pinned to the commit it audited and tested. A fix that failed a gate never reaches `main`, and one that conflicts with a `main` that moved is written again. `AUTOFIX_MERGE=0` makes the merge yours. |
 
 What this does not cover: a test can still open a network connection (Node's
 permission model has no network switch), and the sandboxed run is only `src/**`
 tests — `scripts/` tests can't have changed, and the deploy runs the whole suite
-again. The merge is the last gate, and it is a human one.
+again. Nobody reads a fix before it is live (Chase, 2026-12-03: a fix left waiting in
+a pull request had fixed nothing). The deploy's run of the suite is the last gate, and
+each fix is one commit to revert.
 
 ### When the fixer needs to ask you something
 
@@ -306,7 +309,7 @@ your phone         → dot on the settings tab; the issue reads "asks"
 tap it             → the coach chat opens with the question above the composer
 you reply          → posted as a comment, label swaps back to `auto-fix`
 next poll (≤60s)   → the fixer picks it up again, thread and all
-fix written        → pushed as a PR, issue reads "review" until you merge
+fix written        → pushed as a PR and merged; the issue closes
 ```
 
 Nothing is resumed from a stored Claude session: each attempt is a fresh run given
