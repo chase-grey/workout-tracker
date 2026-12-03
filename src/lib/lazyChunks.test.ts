@@ -44,5 +44,6 @@ describe('a package loaded on first use', () => {
       .filter((file) => /(?<![:<,|&]\s*)\bimport\(\s*['"`]/.test(readFileSync(file, 'utf8')))
       .map((file) => path.relative(src, file))
     expect(strays).toEqual([])
-  })
+    // Every source file is read; on a busy machine that has outrun the default five seconds.
+  }, 30_000)
 })
