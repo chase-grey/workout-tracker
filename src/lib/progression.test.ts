@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { WorkoutRow } from '../types'
+import { LOAD_SCALE_SINCE } from '../config/plan'
 import { epley1RM } from './epley'
 import {
   bestPerformance,
@@ -694,12 +695,16 @@ describe('nextTarget at a load ceiling', () => {
     expect(nextTarget(rows, 'calf_raise', CALF)).toEqual({ weightLbs: 100, reps: 24 })
   })
 
-  describe('the cable crunch, on a stack numbered 1 to 15 (issue #65)', () => {
+  // The clamp by itself, on a movement with no date of its own. The crunch and
+  // the other movements on the numbered stack have one (plan.LOAD_SCALE_SINCE)
+  // and never read their pound rows at all; this is what stands behind a
+  // movement that changes scale before anyone has dated it.
+  describe('a stack numbered 1 to 15 with pounds in its history (issue #65)', () => {
     const CRUNCH = { repMin: 12, repMax: 15, increment: 1, weightCapLbs: 15, sets: 4, today: TODAY }
     /** `sets` sets of the crunch at one setting and rep count, as one session. */
     const crunches = (session: string, date: string, weight: number, reps: number, sets = 4): WorkoutRow[] =>
       Array.from({ length: sets }, (_, i) =>
-        row({ session_id: session, date, exercise: 'cable_crunch', set_number: i + 1, weight_lbs: weight, reps }),
+        row({ session_id: session, date, exercise: 'undated_stack_move', set_number: i + 1, weight_lbs: weight, reps }),
       )
 
     it('never asks past 15 for a setting logged in pounds before the stack was numbered', () => {
@@ -708,17 +713,17 @@ describe('nextTarget at a load ceiling', () => {
         ...crunches('a', '2026-01-05', 15, 16, 3),
         ...crunches('b', '2026-01-08', 15, 17),
       ]
-      expect(nextTarget(rows, 'cable_crunch', CRUNCH)).toEqual({ weightLbs: 15, reps: 18 })
+      expect(nextTarget(rows, 'undated_stack_move', CRUNCH)).toEqual({ weightLbs: 15, reps: 18 })
     })
 
     it('brings a last session above the top setting back down to it', () => {
       const rows = crunches('old', '2026-01-08', 60, 12)
-      expect(nextTarget(rows, 'cable_crunch', CRUNCH).weightLbs).toBe(15)
+      expect(nextTarget(rows, 'undated_stack_move', CRUNCH).weightLbs).toBe(15)
     })
 
     it('climbs by reps past the top of the range at 15', () => {
       const rows = crunches('b', '2026-01-08', 15, 15)
-      expect(nextTarget(rows, 'cable_crunch', CRUNCH)).toEqual({ weightLbs: 15, reps: 16 })
+      expect(nextTarget(rows, 'undated_stack_move', CRUNCH)).toEqual({ weightLbs: 15, reps: 16 })
     })
   })
 
@@ -924,19 +929,20 @@ describe('a fixed timed hold', () => {
 })
 
 /**
- * The two tricep movements run off the same cable stack as a circuit, so they're
- * prescribed one weight between them rather than a number each to re-pin twice a
- * round (see PlannedExercise.sharedLoad).
+ * Two movements pinned at one weight are prescribed one weight between them
+ * rather than a number each (see PlannedExercise.sharedLoad). The plan's own
+ * group is the two arms of the lateral raise; the pair here is made up, so the
+ * group's arithmetic is held apart from any one movement's history.
  */
 describe('nextTargets with a shared load', () => {
   const PUSHDOWN: TargetInputs = {
-    key: 'tricep_pushdown',
+    key: 'seated_row',
     repMin: 10,
     repMax: 15,
     increment: 2.5,
-    sharedLoad: 'triceps',
+    sharedLoad: 'cable',
   }
-  const EXTENSION: TargetInputs = { ...PUSHDOWN, key: 'overhead_tricep_ext' }
+  const EXTENSION: TargetInputs = { ...PUSHDOWN, key: 'face_pull' }
   const LATERAL: TargetInputs = { key: 'lateral_raise', repMin: 12, repMax: 20, increment: 2.5 }
 
   const targets = (rows: WorkoutRow[], exercises = [PUSHDOWN, LATERAL, EXTENSION]) =>
@@ -948,18 +954,18 @@ describe('nextTargets with a shared load', () => {
     // it far short of its 10-rep minimum, so 30 is the weight both can train at —
     // and the pushdown absorbs the lighter load in reps, up to the top of its range.
     const rows = [
-      row({ exercise: 'tricep_pushdown', weight_lbs: 40, reps: 15 }),
-      row({ exercise: 'overhead_tricep_ext', weight_lbs: 30, reps: 12 }),
+      row({ exercise: 'seated_row', weight_lbs: 40, reps: 15 }),
+      row({ exercise: 'face_pull', weight_lbs: 30, reps: 12 }),
     ]
     const t = targets(rows)
-    expect(t.get('tricep_pushdown')).toEqual({ weightLbs: 30, reps: 15 })
-    expect(t.get('overhead_tricep_ext')).toEqual({ weightLbs: 30, reps: 13 })
+    expect(t.get('seated_row')).toEqual({ weightLbs: 30, reps: 15 })
+    expect(t.get('face_pull')).toEqual({ weightLbs: 30, reps: 13 })
   })
 
   it('leaves exercises outside the group exactly where nextTarget puts them', () => {
     const rows = [
-      row({ exercise: 'tricep_pushdown', weight_lbs: 40, reps: 15 }),
-      row({ exercise: 'overhead_tricep_ext', weight_lbs: 30, reps: 12 }),
+      row({ exercise: 'seated_row', weight_lbs: 40, reps: 15 }),
+      row({ exercise: 'face_pull', weight_lbs: 30, reps: 12 }),
       row({ exercise: 'lateral_raise', weight_lbs: 15, reps: 14 }),
     ]
     expect(targets(rows).get('lateral_raise')).toEqual(
@@ -971,21 +977,21 @@ describe('nextTargets with a shared load', () => {
     // Both now trained at 30. The pushdown is capped at the top of its range
     // instead of being handed a bump the extension can't follow…
     const holding = [
-      row({ exercise: 'tricep_pushdown', weight_lbs: 30, reps: 15 }),
-      row({ exercise: 'overhead_tricep_ext', weight_lbs: 30, reps: 13 }),
+      row({ exercise: 'seated_row', weight_lbs: 30, reps: 15 }),
+      row({ exercise: 'face_pull', weight_lbs: 30, reps: 13 }),
     ]
     const held = targets(holding)
-    expect(held.get('tricep_pushdown')).toEqual({ weightLbs: 30, reps: 15 })
-    expect(held.get('overhead_tricep_ext')).toEqual({ weightLbs: 30, reps: 14 })
+    expect(held.get('seated_row')).toEqual({ weightLbs: 30, reps: 15 })
+    expect(held.get('face_pull')).toEqual({ weightLbs: 30, reps: 14 })
 
     // …and once the extension reaches the top too, the whole group steps up.
     const earned = [
-      row({ exercise: 'tricep_pushdown', weight_lbs: 30, reps: 15 }),
-      row({ exercise: 'overhead_tricep_ext', weight_lbs: 30, reps: 15 }),
+      row({ exercise: 'seated_row', weight_lbs: 30, reps: 15 }),
+      row({ exercise: 'face_pull', weight_lbs: 30, reps: 15 }),
     ]
     const stepped = targets(earned)
-    expect(stepped.get('tricep_pushdown')).toEqual({ weightLbs: 32.5, reps: 13 })
-    expect(stepped.get('overhead_tricep_ext')).toEqual({ weightLbs: 32.5, reps: 13 })
+    expect(stepped.get('seated_row')).toEqual({ weightLbs: 32.5, reps: 13 })
+    expect(stepped.get('face_pull')).toEqual({ weightLbs: 32.5, reps: 13 })
   })
 
   it('reads the held-back move’s reps off what it actually lifted', () => {
@@ -993,35 +999,35 @@ describe('nextTargets with a shared load', () => {
     // reps come from the session it really trained, not from the 32.5 it would
     // have been given on its own — so the lighter load never reads as easier work.
     const rows = [
-      row({ exercise: 'tricep_pushdown', weight_lbs: 30, reps: 15 }),
-      row({ exercise: 'overhead_tricep_ext', weight_lbs: 25, reps: 11 }),
+      row({ exercise: 'seated_row', weight_lbs: 30, reps: 15 }),
+      row({ exercise: 'face_pull', weight_lbs: 25, reps: 11 }),
     ]
     const t = targets(rows)
-    expect(t.get('tricep_pushdown')).toEqual({ weightLbs: 25, reps: 15 })
-    expect(t.get('overhead_tricep_ext')).toEqual({ weightLbs: 25, reps: 12 })
+    expect(t.get('seated_row')).toEqual({ weightLbs: 25, reps: 15 })
+    expect(t.get('face_pull')).toEqual({ weightLbs: 25, reps: 12 })
   })
 
   it('starts a move with no history of its own at the group weight', () => {
     // The stack is already pinned there, which is the whole point of sharing it.
-    const rows = [row({ exercise: 'tricep_pushdown', weight_lbs: 40, reps: 12 })]
+    const rows = [row({ exercise: 'seated_row', weight_lbs: 40, reps: 12 })]
     const t = targets(rows)
-    expect(t.get('tricep_pushdown')).toEqual({ weightLbs: 40, reps: 13 })
-    expect(t.get('overhead_tricep_ext')).toEqual({ weightLbs: 40, reps: 10 })
+    expect(t.get('seated_row')).toEqual({ weightLbs: 40, reps: 13 })
+    expect(t.get('face_pull')).toEqual({ weightLbs: 40, reps: 10 })
   })
 
   it('leaves the group blank while nothing in it has been logged', () => {
     const t = targets([])
-    expect(t.get('tricep_pushdown')).toEqual({ weightLbs: null, reps: 10 })
-    expect(t.get('overhead_tricep_ext')).toEqual({ weightLbs: null, reps: 10 })
+    expect(t.get('seated_row')).toEqual({ weightLbs: null, reps: 10 })
+    expect(t.get('face_pull')).toEqual({ weightLbs: null, reps: 10 })
   })
 
   it('does not share when only one member of the group is being trained', () => {
     const rows = [
-      row({ exercise: 'tricep_pushdown', weight_lbs: 40, reps: 15 }),
-      row({ exercise: 'overhead_tricep_ext', weight_lbs: 30, reps: 12 }),
+      row({ exercise: 'seated_row', weight_lbs: 40, reps: 15 }),
+      row({ exercise: 'face_pull', weight_lbs: 30, reps: 12 }),
     ]
     // The extension isn't in today's list, so the pushdown climbs on its own.
-    expect(targets(rows, [PUSHDOWN, LATERAL]).get('tricep_pushdown')).toEqual({
+    expect(targets(rows, [PUSHDOWN, LATERAL]).get('seated_row')).toEqual({
       weightLbs: 42.5,
       reps: 14,
     })
@@ -1033,15 +1039,53 @@ describe('nextTargets with a shared load', () => {
       repMin: 8,
       repMax: 12,
       bodyweight: true,
-      sharedLoad: 'triceps',
+      sharedLoad: 'cable',
     }
     const rows = [
-      row({ exercise: 'tricep_pushdown', weight_lbs: 40, reps: 15 }),
+      row({ exercise: 'seated_row', weight_lbs: 40, reps: 15 }),
       row({ exercise: 'dips', weight_lbs: null, reps: 10 }),
     ]
     const t = nextTargets(rows, [PUSHDOWN, dips], { today: TODAY })
     expect(t.get('dips')).toEqual({ weightLbs: null, reps: 11 })
-    expect(t.get('tricep_pushdown')).toEqual({ weightLbs: 42.5, reps: 14 })
+    expect(t.get('seated_row')).toEqual({ weightLbs: 42.5, reps: 14 })
+  })
+})
+
+/**
+ * A movement whose number changed meaning (see plan.LOAD_SCALE_SINCE): the
+ * tricep pushdown was logged in pounds until 2026-09-21 and as a pin on a stack
+ * numbered 1 to 15 since.
+ */
+describe('readings from before a movement changed scale', () => {
+  const PIN = { repMin: 10, repMax: 15, increment: 1, weightCapLbs: 15, sets: 3 }
+  const session = (date: string, weight: number, reps: number[]) =>
+    reps.map((r, i) => row({ exercise: 'tricep_pushdown', date, session_id: date, set_number: i + 1, weight_lbs: weight, reps: r }))
+  const pounds = session('2026-08-13', 35, [12, 12, 13])
+  const pins = [...session('2026-11-16', 6, [15, 14, 14]), ...session('2026-12-02', 9, [13, 13, 13])]
+  const today = new Date('2026-12-05T12:00:00')
+
+  it('are no best to step up from', () => {
+    expect(bestPerformance([...pounds, ...pins], 'tricep_pushdown', { repMin: 10, sets: 3 })?.weightLbs).toBe(9)
+    expect(nextTarget([...pounds, ...pins], 'tricep_pushdown', { ...PIN, today })).toEqual({ weightLbs: 9, reps: 14 })
+  })
+
+  it('leave the target what the sessions since ask for', () => {
+    expect(nextTarget([...pounds, ...pins], 'tricep_pushdown', { ...PIN, today })).toEqual(
+      nextTarget(pins, 'tricep_pushdown', { ...PIN, today }),
+    )
+  })
+
+  it('are not a last session either: with nothing since, the movement starts over', () => {
+    expect(lastPerformance(pounds, 'tricep_pushdown', 10)).toBeNull()
+    expect(nextTarget(pounds, 'tricep_pushdown', { ...PIN, today })).toEqual({ weightLbs: null, reps: 10 })
+  })
+
+  it('never asks a numbered stack for a setting it has not got', () => {
+    for (const key of Object.keys(LOAD_SCALE_SINCE)) {
+      const mixed = [...pounds, ...pins].map((r) => ({ ...r, exercise: key }))
+      const target = nextTarget(mixed, key, { ...PIN, today })
+      expect(target.weightLbs).toBeLessThanOrEqual(15)
+    }
   })
 })
 

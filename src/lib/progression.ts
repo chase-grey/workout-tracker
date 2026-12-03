@@ -1,5 +1,5 @@
 import type { WorkoutRow } from '../types'
-import type { VariantKey } from '../config/plan'
+import { LOAD_SCALE_SINCE, type VariantKey } from '../config/plan'
 import { parseISODate, toISODate } from './dates'
 import { epley1RM } from './epley'
 import { isMaxAttempt } from './maxAttempt'
@@ -328,8 +328,12 @@ function comparableHistory(
   variant?: VariantKey | null,
 ): { sessions: SessionGroup[]; sameSlot: boolean } {
   const bySession = new Map<string, SessionGroup>()
+  // Sessions logged on another scale are no part of this ladder: pounds on a
+  // stack since numbered 1 to 15, a dumbbell since swapped for a cable.
+  const since = LOAD_SCALE_SINCE[exerciseKey]
   for (const r of workouts) {
     if (r.exercise !== exerciseKey) continue
+    if (since && r.date < since) continue
     // A max attempt is a single, not training (see maxAttempt). Left in, a session
     // that was nothing but an attempt becomes the latest one and hands the next
     // session its max weight to do six reps with; {@link workingSet} only sets a

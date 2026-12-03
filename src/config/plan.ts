@@ -118,8 +118,10 @@ export type PlannedExercise = {
    */
   timed?: boolean
   /**
-   * Exercises sharing a `sharedLoad` id are prescribed ONE weight, so a circuit
-   * you rotate through doesn't ask you to re-pin the stack between stations.
+   * Exercises sharing a `sharedLoad` id are prescribed ONE weight, and a weight
+   * typed at one is written to the others (see lib/sharedLoad). For the two
+   * sides of one movement, which are one pin or one dumbbell. Not for two
+   * movements that happen to share a machine: those are loaded differently.
    * The group loads to the lightest of its members' own suggestions — the only
    * weight that keeps every one of them inside its rep range (see
    * progression.nextTargets).
@@ -655,6 +657,30 @@ export const FULLBODY_LATERAL_ROUND_REST_SEC = 45
 export const CABLE_STACK = { increment: 1, weightCapLbs: 15, stackSetting: true } as const
 
 /**
+ * The day a movement's logged number started meaning something else, by
+ * exercise key. Everything the progression reads of that movement starts here
+ * (see progression's comparableHistory): what came before was a different
+ * scale, and a best held on it is not a number to step up from.
+ *
+ * These are the owner's movements that went from pounds to the numbered stack:
+ * the crunch from 65 lbs to pin 13, the tricep moves from 22.5 lbs to pins 6
+ * to 9, the raise from a 5 lb dumbbell to pins 1 and 2. Read as one ladder, the
+ * best ever held asked the pushdown for 35 on a stack that ends at 15 and the
+ * raise for pin 5 (2026-12-02). The dates are before any other account
+ * existed, so they change nothing for anyone else.
+ *
+ * A movement that changes equipment again gets its new date here, the day the
+ * first session on it was logged.
+ */
+export const LOAD_SCALE_SINCE: Readonly<Record<string, string>> = {
+  cable_crunch: '2026-09-11',
+  tricep_pushdown: '2026-09-21',
+  overhead_tricep_ext: '2026-09-21',
+  lateral_raise_l: '2026-09-21',
+  lateral_raise_r: '2026-09-21',
+}
+
+/**
  * The heaviest dumbbell on the rack. Nothing done with dumbbells can be asked for
  * more than this per hand, so a paired movement tops out at twice it and climbs
  * in reps from there (see DUMBBELL_PAIR); a goal cued on one of them is asked for
@@ -818,10 +844,11 @@ export const DEFAULT_PLAN: Plan = {
       // It also shortens the block, since each muscle recovers while the other
       // works.
       //
-      // Both tricep moves work off the same cable stack, so they share one load —
-      // rotating through the circuit would otherwise mean re-pinning it twice a
-      // round. The raise is off that same machine too, so the whole circuit is one
-      // numbered stack (see CABLE_STACK).
+      // All four work off the same numbered stack (see CABLE_STACK), but the two
+      // tricep moves are not one load: the pushdown and the overhead extension
+      // are pinned at different settings, so each is prescribed off its own
+      // history and a number typed at one stays there (Chase, 2026-12-03). Only
+      // the two arms of the raise share a pin.
       //
       // The raise runs one arm at a time, so each side is its own station and its
       // own history: side-to-side differences in a delt are both common and worth
@@ -837,9 +864,9 @@ export const DEFAULT_PLAN: Plan = {
       //
       // Two rounds on the short day, which is what the block actually got on most
       // of the long days anyway — the third round was the one that ran out of time.
-      { key: 'tricep_pushdown', name: 'tricep pushdown', sets: 3, shortSets: 2, repMin: 10, repMax: 15, restSec: 60, ...CABLE_STACK, group: 'delts + triceps circuit', circuit: 'arms', circuitRoundRestSec: 120, roundScreen: true, sharedLoad: 'triceps' },
+      { key: 'tricep_pushdown', name: 'tricep pushdown', sets: 3, shortSets: 2, repMin: 10, repMax: 15, restSec: 60, ...CABLE_STACK, group: 'delts + triceps circuit', circuit: 'arms', circuitRoundRestSec: 120, roundScreen: true },
       { key: 'lateral_raise_l', name: 'lateral raise (left)', side: 'left', sets: 3, shortSets: 2, repMin: 12, repMax: 20, restSec: 60, ...CABLE_STACK, group: 'delts + triceps circuit', circuit: 'arms', circuitRoundRestSec: 120, roundScreen: true, sharedLoad: 'lateral' },
-      { key: 'overhead_tricep_ext', name: 'overhead tricep extension', sets: 3, shortSets: 2, repMin: 10, repMax: 15, restSec: 60, ...CABLE_STACK, group: 'delts + triceps circuit', circuit: 'arms', circuitRoundRestSec: 120, roundScreen: true, sharedLoad: 'triceps' },
+      { key: 'overhead_tricep_ext', name: 'overhead tricep extension', sets: 3, shortSets: 2, repMin: 10, repMax: 15, restSec: 60, ...CABLE_STACK, group: 'delts + triceps circuit', circuit: 'arms', circuitRoundRestSec: 120, roundScreen: true },
       { key: 'lateral_raise_r', name: 'lateral raise (right)', side: 'right', sets: 3, shortSets: 2, repMin: 12, repMax: 20, restSec: 60, ...CABLE_STACK, group: 'delts + triceps circuit', circuit: 'arms', circuitRoundRestSec: 120, roundScreen: true, sharedLoad: 'lateral' },
     ],
   },
@@ -1407,7 +1434,7 @@ function mergeDayExercises(
   // shortSets, repsOnly, weightCapLbs, stackSetting, repLadder, timed, roundScreen) are program design
   // rather than user preference, and the plan editor doesn't expose them, so they
   // always come from the defaults — otherwise a stored day would never pick up
-  // the arm circuit, the shared tricep load, which arm a raise trains, the push A/B
+  // the arm circuit, the raise's shared pin, which arm a raise trains, the push A/B
   // split, the calf machine's ceiling, that a movement climbs in reps because it
   // can't be loaded, that a plank is held for seconds rather than counted in reps,
   // or that a circuit is done a round at a time.

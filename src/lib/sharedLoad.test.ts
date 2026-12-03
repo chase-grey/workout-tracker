@@ -120,9 +120,23 @@ describe('spreadSharedWeight', () => {
 })
 
 describe('the push day arm circuit', () => {
-  it('pairs each tricep movement and each arm of the raise on one weight', () => {
+  // Chase, 2026-12-03: the pushdown and the overhead extension are pinned at
+  // different settings. Only the raise's two arms are one pin.
+  it('shares a weight between the arms of the raise and nothing else', () => {
     const push = DEFAULT_PLAN.push.exercises
-    expect(sharedLoadPeers(push, 'tricep_pushdown')).toEqual(['overhead_tricep_ext'])
     expect(sharedLoadPeers(push, 'lateral_raise_l')).toEqual(['lateral_raise_r'])
+    expect(sharedLoadPeers(push, 'tricep_pushdown')).toEqual([])
+    expect(sharedLoadPeers(push, 'overhead_tricep_ext')).toEqual([])
+  })
+
+  it('shares no weight between two different movements on any day', () => {
+    for (const day of Object.values(DEFAULT_PLAN)) {
+      for (const e of day.exercises) {
+        for (const peer of sharedLoadPeers(day.exercises, e.key)) {
+          const other = day.exercises.find((o) => o.key === peer)
+          expect(`${e.key}: ${!!e.side && !!other?.side}`).toBe(`${e.key}: true`)
+        }
+      }
+    }
   })
 })

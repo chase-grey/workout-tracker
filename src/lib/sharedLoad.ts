@@ -2,11 +2,15 @@
  * Keeping the stations that share one weight in step during a workout.
  *
  * A load-sharing group (see PlannedExercise.sharedLoad) is prescribed a single
- * weight when the session is built — the tricep pair off one cable stack, the two
- * arms of the lateral raise off one dumbbell. Nothing kept them together after
- * that: re-pinning the stack heavier at the pushdown left the overhead extension
- * still prefilled with the old number, so the one weight the group is supposed to
- * have was a weight you had to type twice.
+ * weight when the session is built: the two arms of the lateral raise off one
+ * pin. Nothing kept them together after that: re-pinning the stack at one arm
+ * left the other still prefilled with the old number, so the one weight the
+ * group is supposed to have was a weight you had to type twice.
+ *
+ * A group is one movement's own sides, or two movements that really are loaded
+ * alike. The tricep pushdown and the overhead extension were a group until
+ * 2026-12-03 and are not: same stack, different pins, and a number typed at
+ * one overwrote the other.
  */
 
 import type { ExerciseLog, SetLog } from '../types'

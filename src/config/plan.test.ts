@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   ALL_EXERCISES,
   CABLE_STACK,
+  LOAD_SCALE_SINCE,
   COPENHAGEN_HOLD_SEC,
   DAY_TYPES,
   DEFAULT_PLAN,
@@ -919,6 +920,13 @@ describe('the cable pulldown machine as it ships', () => {
   it('is the only machine with a numbered stack', () => {
     const flagged = ALL_EXERCISES.filter((e) => e.stackSetting).map((e) => e.key)
     expect(new Set(flagged)).toEqual(new Set(CABLE_KEYS))
+  })
+
+  // The stack was logged in pounds before it was read as pins, and a movement
+  // with no date reads those pounds as settings (the pushdown was asked for 35).
+  it('dates the day each movement on it stopped being logged in pounds', () => {
+    expect(new Set(Object.keys(LOAD_SCALE_SINCE))).toEqual(new Set(CABLE_KEYS))
+    for (const date of Object.values(LOAD_SCALE_SINCE)) expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
 
   it('steps every movement on it by one setting, with 15 as the top, on every day it appears', () => {
