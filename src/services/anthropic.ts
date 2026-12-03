@@ -6,8 +6,8 @@
  * ChatTab doesn't know which it got. The translation both ways is in
  * lib/anthropicWire; this file is only the network call.
  *
- * The SDK is loaded on first use rather than imported at the top, so the
- * installed app only downloads it on a device whose coach is set to Anthropic.
+ * The SDK is its own chunk rather than part of the app's first script, loaded
+ * through lib/lazyChunks so a page a build behind still has it.
  * The key is the user's own, typed into Settings and held on this device, which
  * is what `dangerouslyAllowBrowser` is there to make you say out loud.
  */
@@ -19,6 +19,7 @@ import {
   toAnthropicMessages,
   toAnthropicTools,
 } from '../lib/anthropicWire'
+import { loadChunk } from '../lib/lazyChunks'
 
 // A reply ceiling, not a target: the coach answers in a few paragraphs, and
 // every current model allows at least this much.
@@ -34,7 +35,7 @@ export async function anthropicCompleteRaw(
     onText?: (textSoFar: string) => void
   },
 ): Promise<AssistantTurn> {
-  const { default: Anthropic } = await import('@anthropic-ai/sdk')
+  const { default: Anthropic } = await loadChunk('anthropic')
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
 
   const { system, messages: converted } = toAnthropicMessages(messages)

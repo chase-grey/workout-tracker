@@ -1,4 +1,5 @@
 import type { Pt } from './splitAngle'
+import { loadChunk } from './lazyChunks'
 
 /**
  * Lazy MediaPipe Pose landmark detector, loaded on first use so it stays out of
@@ -91,7 +92,7 @@ async function step<T>(stage: PoseStage, run: () => Promise<T>): Promise<T> {
 async function build(modelUrl = MODEL_URL): Promise<Landmarker> {
   const vision = await step(
     'runtime',
-    async () => (await import('@mediapipe/tasks-vision')) as unknown as VisionModule,
+    async () => (await loadChunk('vision')) as unknown as VisionModule,
   )
   const fileset = await step('fileset', () => vision.FilesetResolver.forVisionTasks(WASM_URL))
   return step('model', () =>
@@ -281,7 +282,7 @@ export async function probePose(): Promise<PoseProbe> {
   const assets: AssetProbe[] = []
   let urls = [MODEL_URL]
   try {
-    const vision = (await import('@mediapipe/tasks-vision')) as unknown as VisionModule
+    const vision = (await loadChunk('vision')) as unknown as VisionModule
     const fileset = await vision.FilesetResolver.forVisionTasks(WASM_URL)
     urls = [fileset.wasmLoaderPath, fileset.wasmBinaryPath, MODEL_URL].filter(
       (u): u is string => !!u,

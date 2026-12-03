@@ -538,6 +538,18 @@ ready, so both the quiet reload and the button ask once more and let anything
 newer take over first (`settleOnNewest`). Do not call `location.reload()` for
 an update without it.
 
+**A page a build behind already holds every chunk it can ask for.** The new
+worker takes over the moment it installs and throws out the old build's
+files, Pages has replaced them, and every chunk's name changes with every
+build. So a page held on the old build (a draft, a workout) cannot fetch a
+chunk it has not loaded yet: on 2026-12-03 a message typed to the coach while
+a build went out came back "error loading dynamically imported module". Every
+package loaded with `import()` is listed in `lib/lazyChunks` and reached
+through `loadChunk`; all of them are loaded into the page soon after it starts
+and again when a new worker begins installing. `lazyChunks.test.ts` fails on
+an `import()` of a package anywhere else. Splitting one of the app's own
+screens into a chunk needs the same.
+
 ## UI copy
 
 No explanatory subtext, hint captions, or "how to use this" sentences under

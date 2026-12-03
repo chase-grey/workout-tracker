@@ -6,6 +6,7 @@ import { CrashScreen } from './components/CrashScreen'
 import { onKeyboardTrace, trackVisualViewport } from './lib/viewport'
 import { initTheme } from './lib/themeStore'
 import { initInstallPrompt } from './lib/useInstallPrompt'
+import { keepChunksInHand } from './lib/lazyChunks'
 import { watchForUpdates } from './lib/version'
 import { watchScreen } from './services/screenWatch'
 import { reportDeviceFailure } from './services/saveErrors'
@@ -28,6 +29,8 @@ onKeyboardTrace((t) => {
 initTheme()
 initInstallPrompt()
 watchForUpdates()
+// After the watch, so a build that arrives finds the chunks already in the page.
+keepChunksInHand()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
