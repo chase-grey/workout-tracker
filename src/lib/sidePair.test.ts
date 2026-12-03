@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { foldSides, mirrorSidedEdit, roundCards, sidePairPeer, sidesAgree, type SidedMember } from './sidePair'
+import { foldSides, mirrorSidedEdit, pairsApart, roundCards, sidePairPeer, sidesAgree, type SidedMember } from './sidePair'
 import { DEFAULT_PLAN } from '../config/plan'
 import type { ExerciseLog } from '../types'
 
@@ -161,6 +161,29 @@ describe('roundCards', () => {
 
   it('merges nothing when only one side is on the screen', () => {
     expect(roundCards(round.slice(0, 3), () => true).map((c) => c.kind)).toEqual(['one', 'one', 'one'])
+  })
+})
+
+describe('pairsApart', () => {
+  const round = ARMS.slice(0, 4).map((ex) => ({ ex }))
+
+  it('names a pair that reads differently by its leading side', () => {
+    expect(pairsApart(round, () => false)).toEqual(['lateral_raise_l'])
+    const rightFirst = [round[0], round[3], round[2], round[1]]
+    expect(pairsApart(rightFirst, () => false)).toEqual(['lateral_raise_r'])
+  })
+
+  it('names nothing when the sides agree, or only one side is on the screen', () => {
+    expect(pairsApart(round, () => true)).toEqual([])
+    expect(pairsApart(round.slice(0, 3), () => false)).toEqual([])
+  })
+
+  // The session holds this answer while the round is up. Typed toward the other
+  // side's number, a side matches it on the way, and the cards must not move.
+  it('is what decides the cards, whatever the numbers come to read afterwards', () => {
+    const apart = new Set(pairsApart(round, () => false))
+    const together = (lead: (typeof round)[number]) => !apart.has(lead.ex.key)
+    expect(roundCards(round, together).map((c) => c.kind)).toEqual(['one', 'one', 'one', 'one'])
   })
 })
 

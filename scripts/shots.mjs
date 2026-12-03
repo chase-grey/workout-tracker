@@ -239,6 +239,68 @@ const scrollMainJs = (top) => `(() => {
   return m.scrollHeight
 })()`
 
+/** Notes, frame by frame, each change in what a round screen shows under its cards. */
+const watchRoundJs = `(() => {
+  const w = (window.__round = { log: [], last: '' })
+  const t0 = performance.now()
+  const frame = () => {
+    const root = document.querySelector('.session-type')
+    const shown = (label) => [...document.querySelectorAll('.session-type button')].some((b) => b.textContent.trim() === label && b.getClientRects().length > 0)
+    const zone = document.querySelector('[data-tap-zone]')
+    const state = [
+      innerHeight,
+      shown('done') ? 'done' : shown('finish workout') ? 'finish' : 'none',
+      zone ? Math.round(zone.getBoundingClientRect().height) : -1,
+      root ? Math.round(root.getBoundingClientRect().height) : -1,
+      document.querySelectorAll('.session-type input').length,
+    ].join('|')
+    if (state !== w.last) {
+      w.last = state
+      w.log.push(Math.round(performance.now() - t0) + ':' + state)
+    }
+    requestAnimationFrame(frame)
+  }
+  frame()
+  return true
+})()`
+
+/**
+ * Types every number on a round screen into every other field of its column,
+ * putting each back after, and says where the cards on screen changed under it.
+ */
+const typeAroundJs = `(async () => {
+  const fields = () => [...document.querySelectorAll('.session-type input')]
+  const layout = () => [...document.querySelectorAll('.session-type h3')].map((h) => h.textContent.trim()).join(' / ') + ' #' + fields().length + (document.activeElement?.isConnected === false ? ' (field gone)' : '')
+  const set = (el, v) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 60))
+  const before = layout()
+  const changed = []
+  const n = fields().length
+  for (let i = 0; i < n; i++) {
+    const own = fields()[i]?.value
+    for (let j = i % 2; j < n; j += 2) {
+      if (j === i) continue
+      const el = fields()[i]
+      const v = fields()[j]?.value
+      if (!el || v == null || v === own) continue
+      el.focus()
+      set(el, v)
+      await settle()
+      const now = layout()
+      if (now !== before) changed.push('field ' + i + ' = ' + v + ': ' + now)
+      const back = fields()[i]
+      if (back) set(back, own)
+      await settle()
+      if (layout() !== before) return { fields: n, before, changed, stuck: layout() }
+    }
+  }
+  document.activeElement?.blur?.()
+  return { fields: n, before, changed }
+})()`
+
 const LIFT_DAYS = ['push + core', 'pull + legs', 'full body']
 const STRETCH_ROUTINES = ['head to toe', 'side split', 'pelvic tilt']
 const SESSION_TILES = [...LIFT_DAYS, ...STRETCH_ROUTINES]
@@ -603,6 +665,9 @@ const APP_FLOWS = [
       'session/lift-how-to',
       'session/lift-menu',
       'session/lift-paused',
+      'session/lift-round',
+      'session/lift-round-sides-apart',
+      'session/lift-round-sides-together',
       ...STRETCH_ROUTINES.flatMap((r) => [
         `session/${routineId(r)}-opens`,
         `session/${routineId(r)}-get-ready`,
@@ -669,6 +734,67 @@ const APP_FLOWS = [
           } else note('session: no "pause workout" in the lift menu')
         } else note('session: no kebab on the lift')
       }
+      // A circuit run a round at a time: every station's card on one screen.
+      // Watched frame by frame, since what goes wrong there is things coming
+      // and going.
+      await reload()
+      if (await page.eval(pressJs('push + core'))) {
+        await sleep(1200)
+        await page.eval(pressContainingJs('View checklist'))
+        await sleep(900)
+        const onRound = await page.eval(`(() => {
+          const b = [...document.querySelectorAll('button:not([aria-label])')].find((b) => (b.textContent ?? '').includes('triceps circuit') && b.getClientRects().length > 0)
+          if (!b) return false
+          b.click()
+          return true
+        })()`)
+        if (!onRound) note('session: no arm circuit on push day to jump to')
+        else {
+          await sleep(1500)
+          await page.eval(watchRoundJs)
+          // Typing is not rearranging: each field is given, in turn, every
+          // number its neighbours show, the way two sides come to match
+          // halfway through an entry. Once with the sides as they came up,
+          // once split, where they can match again.
+          const typeAround = async (as) => {
+            const typed = await page.eval(typeAroundJs)
+            if (typed.fields === 0) note(`session: no fields on the round screen (${as})`)
+            if (typed.changed.length) note(`session: typing into a round changed its cards (${as}: ${typed.changed.join('; ')})`)
+          }
+          await typeAround('as it came up')
+          // A name cut short is a card nobody can tell from the next.
+          const cut = await page.eval(`[...document.querySelectorAll('.session-type h3 span')].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent.trim())`)
+          if (cut.length) note(`session: a round card's name is cut short (${cut.join(', ')})`)
+          // The button that ends the round is on the screen without a scroll.
+          const reach = await page.eval(`(() => {
+            const b = [...document.querySelectorAll('.session-type button')].find((b) => ['done', 'finish workout'].includes(b.textContent.trim()))
+            return b ? Math.round(b.getBoundingClientRect().bottom - innerHeight) : null
+          })()`)
+          if (reach == null) note('session: no button under the round')
+          else if (reach > 0) note(`session: the button under a round is ${reach}px below the screen`)
+          await take('session/lift-round')
+          if (await page.eval(pressJs('sides differ'))) {
+            await sleep(500)
+            await typeAround('sides apart')
+            await take('session/lift-round-sides-apart')
+          } else if (await page.eval(pressJs('same both sides'))) {
+            await sleep(500)
+            await typeAround('sides together')
+            await take('session/lift-round-sides-together')
+          } else note('session: no pair of sides on the round screen')
+          // The button under a round stays put: through a keyboard's worth of
+          // screen going and coming back, it is there the whole time.
+          if (PHONE) {
+            await page.viewport(WIDTH, 440, SCALE, PHONE)
+            await sleep(900)
+            await page.viewport(WIDTH, HEIGHT, SCALE, PHONE)
+            await sleep(900)
+          }
+          const seen = await page.eval(`window.__round.log`)
+          const buttons = new Set(seen.map((line) => line.split('|')[1]))
+          if (buttons.size !== 1 || !buttons.has('done')) note(`session: the done button came and went on a round (${seen.join(' ')})`)
+        }
+      } else note('session: no push day on Today')
       // A hold in the lift workout, reached by a tap on its checklist row: the
       // count stands between the tap and the hold's clock.
       let counted = false

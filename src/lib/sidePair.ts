@@ -129,7 +129,8 @@ export function sidesAgree(a: SetLog | undefined, b: SetLog | undefined): boolea
  * twice in a row — and the echo is what says "the other arm now".
  *
  * `together(lead, follow)` decides whether a pair is shown as one: the caller's
- * own "sides differ" choice, and whether the two sets still read alike. Sides
+ * own "sides differ" choice, and whether the two sets read alike when the round
+ * came up (see {@link pairsApart}, and why it isn't asked again while typing). Sides
  * prescribed differently — a weaker arm the progression is holding back (see
  * progression.nextTargets, which prescribes each side off its own history) —
  * stay as two cards, the way they were, since that difference is the point of
@@ -150,11 +151,17 @@ export function roundCards<S extends { ex: SidedMember }>(
   const members = steps.map((s) => s.ex)
   const followOf = new Map<S, S>()
   const leadOf = new Map<S, S>()
+  // A pair is asked about once, from its leading side. Asked again from the
+  // other side, a pair kept apart under the leader's key came back together
+  // led by the follower.
+  const asked = new Set<S>()
   for (const s of steps) {
-    if (leadOf.has(s) || followOf.has(s)) continue
+    if (leadOf.has(s) || followOf.has(s) || asked.has(s)) continue
     const peer = sidePairPeer(members, s.ex.key)
     const other = peer == null ? undefined : steps.find((o) => o !== s && o.ex.key === peer)
-    if (!other || !together(s, other)) continue
+    if (!other) continue
+    asked.add(other)
+    if (!together(s, other)) continue
     followOf.set(s, other)
     leadOf.set(other, s)
   }
@@ -165,6 +172,25 @@ export function roundCards<S extends { ex: SidedMember }>(
     if (lead) return { kind: 'echo', step: s, lead }
     return { kind: 'one', step: s }
   })
+}
+
+/**
+ * The pairs on a round screen whose two sides read differently, by the leading
+ * side's key: the ones that come up as a card a side.
+ *
+ * A session asks this once, as the round arrives, and holds the answer while the
+ * round is on screen. Whether two sides agree changes with every keystroke, and
+ * a pair that folded into one card the moment its numbers matched took the field
+ * being typed in away with it. After arrival only "sides differ" and "same both
+ * sides" move a pair between one card and two.
+ */
+export function pairsApart<S extends { ex: SidedMember }>(
+  steps: readonly S[],
+  agree: (lead: S, follow: S) => boolean,
+): string[] {
+  return roundCards(steps, () => true).flatMap((card) =>
+    card.kind === 'pair' && !agree(card.lead, card.follow) ? [card.lead.ex.key] : [],
+  )
 }
 
 /**

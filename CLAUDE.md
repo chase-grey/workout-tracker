@@ -19,10 +19,11 @@ the stretch routine (`src/features/flex/StretchSession.tsx`) — obey one rule:
   nothing to edit, so its guide is the zone, from under the header down.
 - **Cards that fill the screen get a `done` button.** When the zone is left
   with less than a target's worth of height (`useTapZone`, `tapZoneCramped`), a
-  full round of a circuit or a card above the keyboard, the session shows
-  `done` under the cards, doing what the tap does. It goes when the space
-  comes back. `npm run shots -- session lift` taps the header and the card and
-  fails the run's notes if the set moves, and draws the button.
+  card above the keyboard, the session shows `done` under the cards, doing
+  what the tap does. It goes when the space comes back. A round of a circuit
+  has it always (see "A round of a circuit"). `npm run shots -- session lift`
+  taps the header and the card and fails the run's notes if the set moves, and
+  draws the button.
 - **A set that runs on a clock ends itself.** A prescribed hold or a paced set
   rolls into its own rest on target (`HoldTimer.onTargetEnd`,
   `RhythmGuide.onTargetHit`); a stretch hold additionally takes a double tap
@@ -47,6 +48,35 @@ the stretch routine (`src/features/flex/StretchSession.tsx`) — obey one rule:
 A button pressed straight out of a weight/reps field must use
 `lib/usePressAction`: the press blurs the input, the keyboard closes, the page
 reflows, and the browser's `click` never hit-tests back onto the button.
+
+## A round of a circuit
+
+A circuit run a round at a time puts every station's card on one screen
+(`roundScreen`). Chase, 2026-12-03, after the push day's arm circuit flashed,
+lost its button and asked for the wrong numbers:
+
+- **Typing never rearranges the cards.** Whether the two sides of a pair take
+  one card or two is settled as the round comes up (`sidePair.pairsApart`) and
+  held while it is on screen; after that only `sides differ` and
+  `same both sides` change it. Nothing on a round screen is derived from
+  whether two fields currently read alike.
+- **The button under a round is always there**, `done` or `finish workout`,
+  riding the bottom of the screen over the cards. It does not come and go with
+  the keyboard the way a single set's does.
+- **A card's name is never cut short.** What sits beside it drops to a line of
+  its own.
+- **Only the two sides of one movement share a weight** (`sharedLoad`). Two
+  movements on the same machine are pinned differently: the pushdown and the
+  overhead extension each keep their own number.
+- **A movement that changes equipment gets a date in `LOAD_SCALE_SINCE`**
+  (`config/plan.ts`), and the progression reads nothing older. The best ever
+  held is read across a movement's whole history, so a number logged in pounds
+  becomes the challenge on a stack numbered 1 to 15.
+
+`npm run shots -- session lift-round` walks to the circuit on the owner's
+history, types every number into every other field, takes the screen away and
+gives it back, and notes a card that moved, a name cut short, or a button that
+left or sat below the screen.
 
 ## The two sessions must move together
 

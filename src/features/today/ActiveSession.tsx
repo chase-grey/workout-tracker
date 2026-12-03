@@ -1,5 +1,5 @@
 import { finishEarlyPrompt, loadWord } from '../../lib/sessionWords'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEventHandler, type ReactNode, type RefObject } from 'react'
 import {
   MdAdd,
   MdBlock,
@@ -46,7 +46,8 @@ import { pairKeys } from '../../lib/pairedSides'
 import { circuitMembers, circuitRunKeys, dayEntries, entryExercises, roundTally, sidelessName } from '../../lib/circuitEntry'
 import { arrange, dropAt, isComboId } from '../../lib/arrangement'
 import { DRAG_LEFT, DRAG_LIFTED, DRAG_ONTO, useDragCombine } from '../../lib/useDragCombine'
-import { roundCards, sidedRoundKey, sidePairPeer, sidesAgree } from '../../lib/sidePair'
+import { useFieldInView } from '../../lib/useFieldInView'
+import { pairsApart, roundCards, sidedRoundKey, sidePairPeer, sidesAgree } from '../../lib/sidePair'
 import { ChecklistCircuit } from './ChecklistCircuit'
 import {
   bankRest,
@@ -220,6 +221,11 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
   // key of the side that leads. Only the choice is held here: sides whose numbers
   // already differ are shown apart without it (see lib/sidePair.roundCards).
   const [apart, setApart] = useState<ReadonlySet<string>>(() => new Set())
+  // The pairs that came up reading differently on the round now on screen.
+  const [arrival, setArrival] = useState<{ round: string; apart: ReadonlySet<string> }>(() => ({
+    round: '',
+    apart: new Set(),
+  }))
   // The rest the last tap cut short, held so Android back can step into it again
   // (see lib/leftRest), with the set its seconds were running up on the set clock.
   const [leftRest, setLeftRest] = useState<(LeftRest<ActiveRest> & { clockKey: SetKeys | null }) | null>(null)
@@ -740,17 +746,33 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
   }
 
   // Whether a pair's two sets are shown as one: not split by hand, and reading
-  // the same numbers (see lib/sidePair.roundCards).
-  const sidesTogether = (lead: SetStep, follow: SetStep) =>
-    !apart.has(lead.ex.key) &&
-    sidesAgree(logFor(lead.ex.key)?.sets[lead.setIndex], logFor(follow.ex.key)?.sets[follow.setIndex])
+  // the same numbers when the round came up (see lib/sidePair.roundCards).
+  //
+  // Asked as the round arrives and not again while it's on screen. Asked on
+  // every keystroke, two sides typed toward the same number matched halfway
+  // there and their cards folded into one under the thumb: the field being
+  // typed in was gone, the keyboard with it, and the screen jumped (2026-12-02).
+  // Typing never rearranges the cards; only the two buttons on them do.
+  const roundKey = roundMode ? step.stepKey : ''
+  const apartNow = () =>
+    new Set(
+      pairsApart(roundOnScreen, (lead, follow) =>
+        sidesAgree(logFor(lead.ex.key)?.sets[lead.setIndex], logFor(follow.ex.key)?.sets[follow.setIndex]),
+      ),
+    )
+  const cameApart = arrival.round === roundKey ? arrival.apart : apartNow()
+  if (arrival.round !== roundKey) setArrival({ round: roundKey, apart: cameApart })
+  const sidesTogether = (lead: SetStep) => !apart.has(lead.ex.key) && !cameApart.has(lead.ex.key)
 
   const splitSides = (leadKey: string) => setApart(new Set([...apart, leadKey]))
   // Back to one entry: the other side takes the leading side's numbers.
   const joinSides = (lead: SetStep, follow: SetStep) => {
     const set = logFor(lead.ex.key)?.sets[lead.setIndex]
     if (set) editSet({ weightLbs: set.weightLbs, reps: set.reps }, follow, true)
-    setApart(new Set([...apart].filter((k) => k !== lead.ex.key && k !== follow.ex.key)))
+    const rejoined = (keys: ReadonlySet<string>) =>
+      new Set([...keys].filter((k) => k !== lead.ex.key && k !== follow.ex.key))
+    setApart(rejoined(apart))
+    setArrival({ round: roundKey, apart: rejoined(cameApart) })
   }
 
   const setExerciseComplete = (key: string, complete: boolean) => {
@@ -1298,6 +1320,10 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
   // like the finish button, so it takes the same press handling.
   const tapZone = useTapZone()
   const donePress = usePressAction(tapAdvance)
+  // A round's cards run past the bottom of the screen, so the button under them
+  // rides the bottom edge instead of waiting at the end of a scroll, the way the
+  // stack's own does (see EditableStack).
+  const underRound = roundMode ? 'sticky bottom-2 z-10 shadow-lg shadow-black/50' : ''
 
   // Enter in the card's last field is the same tap, from the keyboard: the number
   // just typed is the set, and the thumb is already on the key. In an earlier
@@ -1660,7 +1686,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
           lib/sidePair.roundCards). "sides differ" splits it back into a card a
           side for the day they genuinely don't match. */}
       {roundMode && (
-        <div ref={fieldsRef} onKeyDown={fieldsEnter} className="flex flex-col gap-3">
+        <RoundCards fieldsRef={fieldsRef} onKeyDown={fieldsEnter}>
           {roundCards(roundOnScreen, sidesTogether).map((card) => {
             if (card.kind === 'echo') {
               const s = card.step
@@ -1706,14 +1732,17 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
                   : undefined
             return (
               <div key={s.stepKey} className="flex flex-col gap-2 rounded-2xl bg-surface px-4 pb-4 pt-1">
-                <div className="flex items-center justify-between gap-2">
+                {/* The name is never cut short to make room for what's beside
+                    it: the target and the sides button drop to a line of their
+                    own when they don't fit. */}
+                <div className="flex flex-wrap items-center justify-between gap-x-2">
                   <h3 className="flex min-w-0 items-center font-semibold">
-                    <span className="min-w-0 truncate">
+                    <span className="min-w-0">
                       {card.kind === 'pair' ? `${sidelessName(s.ex.name)} · both sides` : s.ex.name}
                     </span>
                     <HowToButton inline exerciseKey={s.ex.key} name={s.ex.name} onOpen={() => setHowToKey(s.ex.key)} />
                   </h3>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="ml-auto flex shrink-0 items-center gap-1">
                     {card.kind === 'pair' && (
                       <button
                         onClick={() => splitSides(s.ex.key)}
@@ -1769,7 +1798,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
               </div>
             )
           })}
-        </div>
+        </RoundCards>
       )}
 
       {/* Every other set advances on a tap in the blank space below (see
@@ -1781,17 +1810,20 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
       {atLast && (
         <button
           {...advancePress}
-          className="mt-1 flex min-h-[56px] items-center justify-center gap-1 rounded-2xl bg-accent text-lg font-bold text-on-accent active:opacity-80"
+          className={`mt-1 flex min-h-[56px] shrink-0 items-center justify-center gap-1 rounded-2xl bg-accent text-lg font-bold text-on-accent active:opacity-80 ${underRound}`}
         >
           finish workout
         </button>
       )}
 
-      {/* No blank space left under the cards to tap: the same action, as a button. */}
-      {!atLast && tapZone.cramped && (
+      {/* No blank space left under the cards to tap: the same action, as a button.
+          A round always has it. Its cards come to within a few points of the
+          bottom of the screen, where the button came and went with the
+          keyboard and with a card folding (2026-12-02). */}
+      {!atLast && (roundMode || tapZone.cramped) && (
         <button
           {...donePress}
-          className="mt-1 flex min-h-[56px] shrink-0 items-center justify-center gap-1 rounded-2xl bg-accent text-lg font-bold text-on-accent active:opacity-80"
+          className={`mt-1 flex min-h-[56px] shrink-0 items-center justify-center gap-1 rounded-2xl bg-accent text-lg font-bold text-on-accent active:opacity-80 ${underRound}`}
         >
           {awaitingStart ? 'start' : 'done'}
         </button>
@@ -2319,6 +2351,29 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
           }}
         />
       )}
+    </div>
+  )
+}
+
+/**
+ * The cards of a round. The button that ends the round rides the bottom of the
+ * screen over them, which is where a browser leaves a field it has scrolled
+ * clear of the keyboard, so the field being typed in is brought to the middle
+ * of what's left instead (see useFieldInView).
+ */
+function RoundCards({
+  fieldsRef,
+  onKeyDown,
+  children,
+}: {
+  fieldsRef: RefObject<HTMLDivElement | null>
+  onKeyDown: KeyboardEventHandler<HTMLDivElement>
+  children: ReactNode
+}) {
+  useFieldInView(fieldsRef)
+  return (
+    <div ref={fieldsRef} onKeyDown={onKeyDown} className="flex flex-col gap-3">
+      {children}
     </div>
   )
 }
