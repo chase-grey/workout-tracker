@@ -26,10 +26,9 @@ the stretch routine (`src/features/flex/StretchSession.tsx`) — obey one rule:
   draws the button.
 - **A set that runs on a clock ends itself.** A prescribed hold or a paced set
   rolls into its own rest on target (`HoldTimer.onTargetEnd`,
-  `RhythmGuide.onTargetHit`); a stretch hold additionally takes a double tap
-  (`lib/holdTap`) so a stray one can't cut ninety seconds short — the first
-  only marks the screen. A lift hold takes the single tap — it logs overtime,
-  so it waits on you.
+  `RhythmGuide.onTargetHit`), in the lift workout as in a stretch routine (see
+  "A hold is one screen in both sessions"). Cutting a hold short takes a double
+  tap (`lib/holdTap`) so a stray one can't — the first only marks the screen.
 - **Only a terminal, data-committing action gets a button.** `finish workout`,
   `finish & log session`, the recap's dismissal, a photo's
   `save photo`/`don't save`/`skip`. Ending and logging a session is not something a stray tap
@@ -77,6 +76,34 @@ lost its button and asked for the wrong numbers:
 history, types every number into every other field, takes the screen away and
 gives it back, and notes a card that moved, a name cut short, or a button that
 left or sat below the screen.
+
+## A hold is one screen in both sessions
+
+Chase, 2026-12-04, after the Copenhagen plank: a hold in the lift workout was
+a small shape in a card over a `seconds held` field and a `done` button, it
+waited on a tap to end, and the turn onto its other side was a rest that
+waited on another. A stretch's hold had none of that. Now both are the same:
+
+- **The shape is the screen.** Nothing to type and no button: the countdown
+  shape fills everything under the header and is the tap zone (`.hold-stage`
+  in the lift, the `stretch-session` stage in a routine).
+- **The clock closes the hold and logs it.** A lift's hold writes the seconds
+  the clock ran, all of them on target or as many as it had when two taps cut
+  it short. Only the last set of the workout waits, on `finish workout`.
+- **The turn onto the other side is a count, never a rest.** It runs the
+  switch's own seconds (`circuitRestSec`) and starts the other side by itself
+  (`sidePair.holdSideSwitch`). The first thing that waits on a tap is the rest
+  after both sides. Two sides that are typed in (the sideways leg raise) keep
+  their rest: there is no clock to start.
+- **One side of a movement is titled by its side**, `right side`, with the
+  movement on the line under it (`sidePair.sideTitle`), in the lift as in a
+  stretch. A name ending in `(right)` put the one word that changes last, on
+  a third line.
+
+`npm run shots -- session lift-hold` walks one round of the plank with
+nothing tapped after the count and notes a field, a button, a shape smaller
+than the screen, a single tap that ended the hold, a switch that was not a
+count, or a second side that waited.
 
 ## The two sessions must move together
 

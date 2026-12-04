@@ -31,7 +31,7 @@ import { progressionVariant } from '../../lib/pushVariant'
 import { buildSetOrder, circuitStations, roundSteps } from '../../lib/circuit'
 import { checklistSetEdit } from '../../lib/checklistEdit'
 import { nextUnfinishedStep, remainingFlow } from '../../lib/setFlow'
-import { nextFastMode, rollsThroughRest, startsNewExercise, turboSetMs, type FastMode } from '../../lib/fastMode'
+import { nextFastMode, startsNewExercise, turboSetMs, type FastMode } from '../../lib/fastMode'
 import {
   allInPlayDone,
   inPlayIndices,
@@ -47,7 +47,7 @@ import { circuitMembers, circuitRunKeys, dayEntries, entryExercises, roundTally,
 import { arrange, dropAt, isComboId } from '../../lib/arrangement'
 import { DRAG_LEFT, DRAG_LIFTED, DRAG_ONTO, useDragCombine } from '../../lib/useDragCombine'
 import { useFieldInView } from '../../lib/useFieldInView'
-import { pairsApart, roundCards, sidedRoundKey, sidePairPeer, sidesAgree } from '../../lib/sidePair'
+import { holdSideSwitch, pairsApart, roundCards, sidedRoundKey, sidePairPeer, sidesAgree, sideTitle } from '../../lib/sidePair'
 import { ChecklistCircuit } from './ChecklistCircuit'
 import {
   bankRest,
@@ -86,6 +86,7 @@ import { useActiveSession } from './useActiveSession'
 import { RestTimer } from '../../components/RestTimer'
 import { GetReady } from '../../components/GetReady'
 import { GET_READY_SEC } from '../../lib/settleIn'
+import { HOLD_SECOND_TAP_MS, isSecondTap } from '../../lib/holdTap'
 import { HoldTimer } from '../../components/HoldTimer'
 import { createHoldVariantSelector } from '../../components/RestTimer'
 import { SessionProgress } from '../../components/SessionProgress'
@@ -243,6 +244,12 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
   // checklist row. If it is a hold, a get-into-position count stands between that
   // tap and its clock (see `countingIn`).
   const [tappedInto, setTappedInto] = useState<string | null>(null)
+  // The step a side switch is counting into: the break that is open is the turn
+  // onto a hold's other side, and it is counted through, not waited on (see
+  // lib/sidePair.holdSideSwitch).
+  const [switchingInto, setSwitchingInto] = useState<string | null>(null)
+  // The seconds the hold on screen has run, for the two taps that end it early.
+  const heldSecRef = useRef(0)
   // Whether a timed hold's clock is running (see HoldTimer). While it is, the
   // clock is what says when the set is over, so turbo's own wait stands down.
   const [holdRunning, setHoldRunning] = useState(false)
@@ -1132,6 +1139,12 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
     // What the set clock charges this screen's time to: the set, or every set of
     // the round, which share it.
     const clockKeys = roundOnScreen.length > 1 ? roundOnScreen.map((s) => s.stepKey) : step.stepKey
+    const coming = steps[upcoming]
+    setSwitchingInto(
+      holdSideSwitch(inPlay, { key: step.ex.key, setIndex: step.setIndex }, { key: coming.ex.key, setIndex: coming.setIndex })
+        ? coming.stepKey
+        : null,
+    )
     setCurrent(upcoming)
     if (restSec <= 0) {
       // A station set to no rest goes straight on to the next move: a zero-second
@@ -1272,15 +1285,16 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
     // starts over rather than logging a weight you're halfway through typing.
   }, [turboArmed, turboMs, step.stepKey, edits])
 
-  // Hands-free, a timed hold rolls into its rest the moment the prescribed time is
-  // up: the clock, not you, is what says a plank is done, so there's nothing left
-  // to tap for. Switched on partway through a hold that's already in overtime, it
-  // ends there and then — being past the time is exactly the state it was waiting
-  // for — and the seconds actually held are what get logged.
+  // A timed hold rolls into what follows it the moment the prescribed time is
+  // up, hands-free or not, as a stretch's hold does: the clock, not you, is what
+  // says a plank is done, and a tap is the one thing a hand holding you off the
+  // floor can't give. The seconds the clock ran are what get logged.
   //
   // Held off on the last set of all, like turbo: finishing the workout stays a
   // deliberate press.
-  const holdEndsItself = rollsThroughRest(fastMode) && !atLast && setScreenLive
+  const holdEndsItself = !atLast && setScreenLive
+  // A hold on its own screen: nothing to type, so its shape is the screen.
+  const holdScreen = !roundMode && !!set && !!planned.timed
 
   // A hold's shape is drawn once for the round and worn by both its sides, the
   // way the stretch session's are (see lib/roundVariant): the Copenhagen plank's
@@ -1293,6 +1307,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
   // under way.
   useEffect(() => {
     setHoldRunning(false)
+    heldSecRef.current = 0
   }, [step.stepKey])
 
   // Tapping the blank space under the cards ends the set — the same target the
@@ -1315,7 +1330,29 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
     }
     completeSetAndAdvance()
   }
-  const screenTap = useScreenTap(tapAdvance, !atLast && setScreenLive)
+  // A hold closes itself on target, so a tap there can only be cutting it
+  // short, and it takes two: the first marks the screen, a second inside the
+  // window ends the hold with the seconds it had run (see lib/holdTap). The
+  // mark comes off when the window closes.
+  const [tapMark, setTapMark] = useState<{ x: number; y: number; at: number } | null>(null)
+  useEffect(() => {
+    if (!tapMark) return
+    const timer = window.setTimeout(() => setTapMark(null), HOLD_SECOND_TAP_MS)
+    return () => window.clearTimeout(timer)
+  }, [tapMark])
+  const screenTap = useScreenTap((at) => {
+    if (!holdScreen || awaitingStart || atLast || !setScreenLive) {
+      tapAdvance()
+      return
+    }
+    const now = Date.now()
+    if (!isSecondTap(tapMark?.at ?? null, now)) {
+      setTapMark({ ...at, at: now })
+      return
+    }
+    setTapMark(null)
+    completeSetAndAdvance(Math.max(1, heldSecRef.current))
+  }, !atLast && setScreenLive)
   // A round whose cards fill the screen leaves no blank space to tap, and gets a
   // `done` button in its place (see useTapZone). Pressed straight out of a field,
   // like the finish button, so it takes the same press handling.
@@ -1497,7 +1534,12 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
   // Which set it names is right either way: the flow advances *before* resting, so
   // through a rest `step` is already the set the rest leads into.
   // The last set of all is followed by no rest, so it lists none.
-  const restListed = rests.listedSec == null ? '' : ` · ${unbroken(`rest ${restLabel(rests.listedSec)}`)}`
+  // Nor is the turn onto a hold's other side, which is a count and not a rest.
+  const switchAhead = rest
+    ? switchingInto === step.stepKey
+    : !!nextStep && holdSideSwitch(inPlay, { key: lastOnScreen.ex.key, setIndex: lastOnScreen.setIndex }, { key: nextStep.ex.key, setIndex: nextStep.setIndex })
+  const restListed = rests.listedSec == null || switchAhead ? '' : ` · ${unbroken(`rest ${restLabel(rests.listedSec)}`)}`
+  const named = sideTitle(planned)
   const topBar = (
     <div className="flex flex-col gap-3">
       {/* How much of the whole workout is still ahead of you. */}
@@ -1522,7 +1564,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
             planned.group
           ) : (
             <TitleWithHowTo
-              title={planned.name}
+              title={named.title}
               exerciseKey={planned.key}
               name={planned.name}
               onOpen={() => setHowToKey(planned.key)}
@@ -1559,11 +1601,16 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
         </p>
       ) : (
         <p className="-mt-2 text-lg font-medium text-neutral-400">
+          {/* One side of a movement is titled by its side (see
+              sidePair.sideTitle), and the movement takes a line of its own. */}
+          {named.movement && <span className="block">{named.movement}</span>}
           set{' '}<span className="tabular-nums">{position.number}/{position.of}</span>
           {/* The plan's range is said only when there's no target for the set: the
               card under this states the one number to go for, and a range beside
               it read as a second, different ask. */}
           {!target && ` · ${unbroken(`${repRangeLabel(planned)} ${planned.timed ? 'sec' : 'reps'}`)}`}
+          {/* A hold has no card to state it. */}
+          {target && planned.timed && hint && ` · ${unbroken(hint)}`}
           {restListed}
         </p>
       )}
@@ -1589,7 +1636,51 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
 
       {/* The card is where a tap reaches for a field, so neither it nor the
           space around it advances the set; the blank space under it does. */}
-      {!roundMode && set && (
+      {/* A hold has nothing to type, so its shape is the screen, and the tap
+          zone, from under the header down, as a stretch's hold is. The clock
+          runs itself from the moment the set is up, closes the set on the
+          prescribed time and logs the seconds it ran. */}
+      {holdScreen && (
+        <div ref={tapZone.ref} className="hold-stage flex min-h-0 flex-1 flex-col" {...TAP_ZONE} {...screenTap}>
+          <HoldTimer
+            // A clock per set: a hold still running when the flow moves on is
+            // this set's, and carrying it into the next one would hand that set
+            // a hold that's already run past its time.
+            key={step.stepKey}
+            targetSec={target?.reps ?? planned.repMin}
+            variant={holdVariantFor(holdRoundKey)}
+            onVariantChange={(v) => holdVariantFor.keep(holdRoundKey, v)}
+            // Started by the set being up rather than by a press, and stood
+            // back down the moment it isn't: rest, the pause curtain and any
+            // open sheet all hold the clock with its seconds banked, since a
+            // hold counting down behind them is counting time you weren't
+            // holding anything.
+            running={setScreenLive && !awaitingStart}
+            // The seconds on the clock aren't seconds spent standing at the set
+            // screen deciding anything, so the exercise's active-time average
+            // has nothing to learn from them (see recordActiveForCurrent).
+            onStart={() => {
+              activeStartRef.current = 0
+              setHoldRunning(true)
+            }}
+            onTick={(sec) => {
+              heldSecRef.current = sec
+            }}
+            // Both in one call, so what's written is the time the clock ran
+            // rather than the prescription the set was prefilled with.
+            onTargetEnd={
+              holdEndsItself
+                ? (held) => {
+                    setHoldRunning(false)
+                    completeSetAndAdvance(held)
+                  }
+                : undefined
+            }
+          />
+        </div>
+      )}
+
+      {!roundMode && set && !planned.timed && (
         <div ref={fieldsRef} onKeyDown={fieldsEnter} className="flex flex-col gap-4 rounded-2xl bg-surface p-4">
           {/* What to go for on this set. */}
           {challenging && hint ? (
@@ -1619,63 +1710,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
               {goalCue.weightLbs} × {goalCue.reps}
             </p>
           )}
-          {/* A hold rather than a count of reps: the clock is the set, and the field
-              under it is the seconds it actually lasted — prefilled with the hold
-              prescribed, and typed over with what the clock read when you came out
-              of it. The clock runs itself from the moment the set is on screen and
-              is never stopped by hand (see the HoldTimer's `running`): the number
-              has to be read off the screen regardless, so a press to freeze it was
-              only ever an extra tap in the moment your hands are least free. */}
-          {planned.timed ? (
-            <div className="flex flex-col items-center gap-4">
-              <HoldTimer
-                // A clock per set: a hold still running when the flow moves on is
-                // this set's, and carrying it into the next one would hand that set
-                // a hold that's already run past its time.
-                key={step.stepKey}
-                targetSec={target?.reps ?? planned.repMin}
-                variant={holdVariantFor(holdRoundKey)}
-                onVariantChange={(v) => holdVariantFor.keep(holdRoundKey, v)}
-                // Started by the set being up rather than by a press, and stood
-                // back down the moment it isn't: rest, the pause curtain and any
-                // open sheet all hold the clock with its
-                // seconds banked, since a hold counting down behind them is counting
-                // time you weren't holding anything.
-                running={setScreenLive && !awaitingStart}
-                // The seconds on the clock aren't seconds spent standing at the set
-                // screen deciding anything, so the exercise's active-time average
-                // has nothing to learn from them (see recordActiveForCurrent).
-                onStart={() => {
-                  activeStartRef.current = 0
-                  setHoldRunning(true)
-                }}
-                // Hands-free the hold logs itself and rests (see holdEndsItself).
-                // Both in one call, so what's written is the time the clock ran
-                // rather than the prescription the field was prefilled with.
-                onTargetEnd={
-                  holdEndsItself
-                    ? (held) => {
-                        setHoldRunning(false)
-                        completeSetAndAdvance(held)
-                      }
-                    : undefined
-                }
-              />
-              <label className="flex w-full flex-col items-center gap-1">
-                <span className="text-xs tracking-wide text-neutral-500">seconds held</span>
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  placeholder="sec"
-                  value={set.reps || ''}
-                  onChange={(e) => editSet({ reps: Number(e.target.value) || 0 })}
-                  className="min-h-[64px] w-full rounded-xl bg-surface-2 px-2 text-center text-3xl font-bold tabular-nums focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-              </label>
-            </div>
-          ) : (
-            setFields(step, set)
-          )}
+          {setFields(step, set)}
         </div>
       )}
 
@@ -1821,7 +1856,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
           A round always has it. Its cards come to within a few points of the
           bottom of the screen, where the button came and went with the
           keyboard and with a card folding (2026-12-02). */}
-      {!atLast && (roundMode || tapZone.cramped) && (
+      {!atLast && !holdScreen && (roundMode || tapZone.cramped) && (
         <button
           {...donePress}
           className={`mt-1 flex min-h-[56px] shrink-0 items-center justify-center gap-1 rounded-2xl bg-accent text-lg font-bold text-on-accent active:opacity-80 ${underRound}`}
@@ -1831,9 +1866,29 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
       )}
 
       {/* The tap zone: whatever the cards leave of the screen. */}
-      <div ref={tapZone.ref} className="min-h-0 flex-1" {...TAP_ZONE} {...screenTap} />
+      {!holdScreen && <div ref={tapZone.ref} className="min-h-0 flex-1" {...TAP_ZONE} {...screenTap} />}
+      {tapMark && holdScreen && setScreenLive && (
+        <span key={tapMark.at} aria-hidden className="hold-tap-mark" style={{ left: tapMark.x, top: tapMark.y }} />
+      )}
 
-      {rest != null && (
+      {/* The turn onto a hold's other side is counted through, as the two legs
+          of a stretch are: the other side starts as the count ends, and nothing
+          waits on a tap from someone lying on their side. */}
+      {rest != null && switchingInto === step.stepKey && (
+        <GetReady
+          key={`switch:${step.stepKey}`}
+          seconds={Math.max(1, Math.ceil((rest.endsAt - Date.now()) / 1000))}
+          header={topBar}
+          onHold={() => {}}
+          onDone={() => {
+            setLeftRest(null)
+            setTappedInto(null)
+            setSwitchingInto(null)
+            closeRest()
+          }}
+        />
+      )}
+      {rest != null && switchingInto !== step.stepKey && (
         <RestTimer
           seconds={rest.seconds}
           endsAt={rest.endsAt}

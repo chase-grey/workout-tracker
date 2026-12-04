@@ -736,8 +736,8 @@ export function StretchSession({
   // sessions. It is disabled while an overlay or completion screen owns input.
   const screenTap = useScreenTap((at) => {
     if (N === 0 || !setLive) return
-    // An open hold is over when you say so: the one tap, as a lift's hold takes,
-    // since the clock was only ever waiting on it.
+    // An open hold is over when you say so: the one tap, since the clock was
+    // only ever waiting on it.
     if (openHold) {
       completeSetAndAdvance()
       return

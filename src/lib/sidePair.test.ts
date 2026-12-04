@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { foldSides, mirrorSidedEdit, pairsApart, roundCards, sidePairPeer, sidesAgree, type SidedMember } from './sidePair'
+import { foldSides, holdSideSwitch, sideTitle, mirrorSidedEdit, pairsApart, roundCards, sidePairPeer, sidesAgree, type SidedMember } from './sidePair'
 import { DEFAULT_PLAN } from '../config/plan'
 import type { ExerciseLog } from '../types'
 
@@ -204,5 +204,62 @@ describe('foldSides', () => {
     ]
     const out = foldSides(prs, (p) => p.exercise, (p, exercise) => ({ ...p, exercise }), (a, b) => a.est1RM === b.est1RM)
     expect(out).toEqual(prs)
+  })
+})
+
+describe('holdSideSwitch', () => {
+  const PLANKS = [
+    { key: 'row' },
+    { key: 'plank_r', side: 'right' as const, timed: true },
+    { key: 'plank_l', side: 'left' as const, timed: true },
+    { key: 'raise_l', side: 'left' as const },
+    { key: 'raise_r', side: 'right' as const },
+  ]
+
+  it('is the turn onto the other side of the same round of a hold', () => {
+    expect(holdSideSwitch(PLANKS, { key: 'plank_r', setIndex: 1 }, { key: 'plank_l', setIndex: 1 })).toBe(true)
+    expect(holdSideSwitch(PLANKS, { key: 'plank_l', setIndex: 0 }, { key: 'plank_r', setIndex: 0 })).toBe(true)
+  })
+
+  it('is not the wrap into the next round, which is rested', () => {
+    expect(holdSideSwitch(PLANKS, { key: 'plank_l', setIndex: 0 }, { key: 'plank_r', setIndex: 1 })).toBe(false)
+  })
+
+  it('is not the turn between two sides that are typed in', () => {
+    expect(holdSideSwitch(PLANKS, { key: 'raise_l', setIndex: 0 }, { key: 'raise_r', setIndex: 0 })).toBe(false)
+  })
+
+  it('is not a change of exercise, or the same side again', () => {
+    expect(holdSideSwitch(PLANKS, { key: 'row', setIndex: 0 }, { key: 'plank_r', setIndex: 0 })).toBe(false)
+    expect(holdSideSwitch(PLANKS, { key: 'plank_l', setIndex: 0 }, { key: 'raise_l', setIndex: 0 })).toBe(false)
+    expect(holdSideSwitch(PLANKS, { key: 'plank_r', setIndex: 0 }, { key: 'plank_r', setIndex: 0 })).toBe(false)
+  })
+
+  it('holds for every sided hold the plan ships', () => {
+    for (const day of Object.values(DEFAULT_PLAN)) {
+      for (const e of day.exercises.filter((x) => x.side && x.timed)) {
+        const peer = sidePairPeer(day.exercises, e.key)
+        expect(peer, e.key).not.toBeNull()
+        expect(holdSideSwitch(day.exercises, { key: e.key, setIndex: 0 }, { key: peer!, setIndex: 0 }), e.key).toBe(true)
+      }
+    }
+  })
+})
+
+describe('sideTitle', () => {
+  it('leads with the side and keeps the movement for the line under it', () => {
+    expect(sideTitle({ name: 'copenhagen plank (right)', side: 'right' })).toEqual({ title: 'right side', movement: 'copenhagen plank' })
+  })
+
+  it('leaves an exercise with no side as it is named', () => {
+    expect(sideTitle({ name: 'flat bench' })).toEqual({ title: 'flat bench', movement: null })
+  })
+
+  it('never leaves a side in the movement of a sided exercise the plan ships', () => {
+    for (const day of Object.values(DEFAULT_PLAN)) {
+      for (const e of day.exercises.filter((x) => x.side)) {
+        expect(sideTitle(e).movement, e.key).not.toMatch(/left|right|\(/)
+      }
+    }
   })
 })

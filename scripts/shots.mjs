@@ -924,6 +924,12 @@ const APP_FLOWS = [
       'session/pelvic-tilt-ready-tapped',
       'session/pelvic-tilt-into-lunge',
       'session/lift-hold-count',
+      'session/lift-hold',
+      'session/lift-hold-tapped',
+      'session/lift-hold-switch',
+      'session/lift-hold-other-side',
+      'session/lift-hold-round-rest',
+      'session/lift-hold-cut-short',
       'session/stretch-paused',
       'session/stretch-how-to',
     ],
@@ -1063,6 +1069,69 @@ const APP_FLOWS = [
         if (!/^[1-5]$/.test(over)) note(`session: no count before the lift hold (${over || 'nothing'})`)
         await take('session/lift-hold-count')
         counted = true
+        // One round of the hold, with nothing tapped after the count: the
+        // shape is the screen, the hold closes itself, the turn onto the other
+        // side is a count, and the round's rest is the first thing that waits.
+        const title = `(document.querySelector('.session-type h2')?.textContent ?? '').trim()`
+        const holdUp = `!!document.querySelector('.hold-stage .countdown-shape') && !document.querySelector('.fixed.inset-0.z-50')`
+        const untilHold = async (ms) => {
+          for (let t = 0; t < ms; t += 250) {
+            if (await page.eval(holdUp)) return true
+            await sleep(250)
+          }
+          return false
+        }
+        if (!(await untilHold(8000))) note('session: the count never put the lift hold up')
+        await sleep(3000)
+        await take('session/lift-hold')
+        const firstSide = await page.eval(title)
+        if (!/^(left|right) side$/.test(firstSide)) note(`session: a sided hold is not titled by its side (${firstSide})`)
+        if (await page.eval(`document.querySelectorAll('.session-type input').length`)) note('session: the lift hold has a field to type in')
+        if (await page.eval(hasButtonJs('done'))) note('session: the lift hold has a done button')
+        const shape = await page.eval(`(() => { const r = document.querySelector('.hold-stage .countdown-shape').getBoundingClientRect(); return Math.round(Math.max(r.width, r.height)) })()`)
+        if (shape < WIDTH * 0.8) note(`session: the lift hold's shape is ${shape}px, not the screen's width`)
+        // One tap marks the screen and ends nothing.
+        await page.eval(tapScreenJs)
+        await sleep(300)
+        await take('session/lift-hold-tapped')
+        if (!(await page.eval(`!!document.querySelector('.hold-tap-mark')`))) note('session: a tap on the lift hold left no mark')
+        if (!(await page.eval(holdUp))) note('session: one tap ended the lift hold')
+        // The clock closes it, and the count takes you over.
+        let switched = ''
+        for (let t = 0; t < 26000 && !/^\d+$/.test(switched); t += 250) {
+          await sleep(250)
+          switched = (await page.eval(overlayJs)).split('|')[1]
+        }
+        await take('session/lift-hold-switch')
+        if (!/^\d+$/.test(switched)) note(`session: the turn onto the other side is not a count (${switched || 'nothing'})`)
+        if (!(await untilHold(14000))) note('session: the other side of the hold waited on a tap')
+        await sleep(3000)
+        await take('session/lift-hold-other-side')
+        const secondSide = await page.eval(title)
+        if (secondSide === firstSide) note(`session: both sides of the hold are titled ${firstSide}`)
+        let rested = ''
+        for (let t = 0; t < 26000 && rested !== 'rest'; t += 250) {
+          await sleep(250)
+          rested = (await page.eval(overlayJs)).split('|')[1]
+        }
+        await sleep(1200)
+        await take('session/lift-hold-round-rest')
+        if (rested !== 'rest') note(`session: no rest after both sides of the hold (${rested || 'nothing'})`)
+        // The tap off the rest is a tap into a hold: the count, then the clock.
+        await page.eval(tapOverlayJs)
+        await sleep(700)
+        const next = (await page.eval(overlayJs)).split('|')[1]
+        if (!/^[1-5]$/.test(next)) note(`session: no count into the next round of the hold (${next || 'nothing'})`)
+        // Two taps cut a hold short.
+        if (await untilHold(8000)) {
+          await sleep(2000)
+          await page.eval(tapScreenJs)
+          await sleep(300)
+          await page.eval(tapScreenJs)
+          await sleep(900)
+          if (await page.eval(holdUp)) note('session: two taps did not end the lift hold')
+          await take('session/lift-hold-cut-short')
+        }
         break
       }
       if (!counted) note('session: no lift day with a hold to jump to')

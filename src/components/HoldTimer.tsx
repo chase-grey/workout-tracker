@@ -17,10 +17,10 @@ const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padSta
  * Nothing starts it and nothing stops it. The set being on screen is the whole of
  * the start signal (`running`), because the hold is prescribed: a press had
  * nothing to say that the get-into-position count leading in hadn't already, and
- * it asked for a tap in the one moment your hands aren't free. What gets logged is
- * either the number typed into the field beside it — a hold you come down out of
- * when you come out of it — or the seconds the clock ran when it closed the set
- * itself (`onTargetEnd`).
+ * it asked for a tap in the one moment your hands aren't free. What a lift logs
+ * is the seconds the clock ran: all of them when it closed the set itself
+ * (`onTargetEnd`), or as many as it had counted when two taps ended it early
+ * (`onTick`).
  *
  * Wall-clock based like the rest timer, so it stays honest through a phone that
  * throttles timers in the background: the elapsed time is derived from when the
@@ -40,6 +40,7 @@ export function HoldTimer({
   onVariantChange,
   running,
   onStart,
+  onTick,
   onTargetEnd,
 }: {
   /** The prescribed hold, counted down from. */
@@ -61,6 +62,8 @@ export function HoldTimer({
   running: boolean
   /** The clock started or resumed — for a caller that wants to stand its own clocks down. */
   onStart?: () => void
+  /** The whole seconds held so far, for a caller that ends the hold early and logs them. */
+  onTick?: (heldSec: number) => void
   /**
    * The prescribed time ran out, with the whole seconds the hold lasted. Given, it
    * is what closes the set; left off, the clock runs on into overtime and the set
@@ -78,6 +81,8 @@ export function HoldTimer({
   const ended = useRef(false)
   const onStartRef = useRef(onStart)
   onStartRef.current = onStart
+  const onTickRef = useRef(onTick)
+  onTickRef.current = onTick
 
   /** Seconds the hold has run, read from the clock rather than from the last tick. */
   const heldSec = () => {
@@ -99,7 +104,11 @@ export function HoldTimer({
     const since = Date.now()
     runSince.current = since
     onStartRef.current?.()
-    const tick = () => setElapsedMs(bankedMs.current + (Date.now() - since))
+    const tick = () => {
+      const ms = bankedMs.current + (Date.now() - since)
+      setElapsedMs(ms)
+      onTickRef.current?.(Math.round(ms / 1000))
+    }
     tick()
     const id = setInterval(tick, 250)
     // Timers throttle while the tab is hidden, so recompute on the way back in

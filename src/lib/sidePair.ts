@@ -227,3 +227,35 @@ export function foldSides<T>(
   })
   return out
 }
+
+/**
+ * Whether the break between two steps is the turn onto the other side of one
+ * round of a hold: the Copenhagen plank's right set 2 into its left set 2.
+ *
+ * Such a break is counted through rather than rested (Chase, 2026-12-04): the
+ * second side starts as the count ends, the way the two legs of a stretch do.
+ * The wrap into the next round is not one (the set number moves on), and
+ * neither is the turn between two sides whose sets are typed in, which have no
+ * clock to start.
+ */
+export function holdSideSwitch(
+  exercises: readonly (SidedMember & { timed?: boolean })[],
+  from: { key: string; setIndex: number },
+  to: { key: string; setIndex: number },
+): boolean {
+  if (from.key === to.key || from.setIndex !== to.setIndex) return false
+  if (sidePairPeer(exercises, from.key) !== to.key) return false
+  return exercises.filter((e) => e.key === from.key || e.key === to.key).every((e) => !!e.timed)
+}
+
+/**
+ * What a sided exercise is called on its own set screen: the side leads, and
+ * the movement drops to the line under it, as a stretch taken a leg at a time
+ * is titled. "copenhagen plank (right)" is three lines of title with the one
+ * word that changes at the end of it.
+ */
+export function sideTitle(ex: { name: string; side?: Side }): { title: string; movement: string | null } {
+  if (!ex.side) return { title: ex.name, movement: null }
+  const movement = ex.name.replace(/\s*\((left|right)\)\s*$/i, '').trim()
+  return { title: `${ex.side} side`, movement: movement || null }
+}

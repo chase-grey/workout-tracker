@@ -312,7 +312,9 @@ body {
 .stretch-session > * {
   flex-shrink: 0;
 }
+/* A lift's hold is the same screen (.hold-stage, see ActiveSession). */
 .stretch-session .hold-timer,
+.hold-stage .hold-timer,
 .stretch-session .rhythm-guide {
   flex: 1 1 0;
   min-height: 0;
@@ -320,6 +322,7 @@ body {
   margin-inline: -1rem;
 }
 .stretch-session .hold-visual,
+.hold-stage .hold-visual,
 .stretch-session .rhythm-guide {
   container-type: size;
   display: flex;
@@ -349,7 +352,8 @@ body {
    are a column up the middle of their square are let past it (--hold-grow, set
    by CountdownShape): the empty sides of the square run off the screen, which
    is why the stage clips, and the column fills the height instead. */
-.stretch-session .hold-visual {
+.stretch-session .hold-visual,
+.hold-stage .hold-visual {
   flex: 1 1 0;
   min-height: 0;
   width: 100%;
@@ -374,7 +378,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .challenge-dial-hit { animation: none; }
 }
-.stretch-session .countdown-shape {
+.stretch-session .countdown-shape,
+.hold-stage .countdown-shape {
   width: min(calc(100cqw * var(--hold-grow, 1)), 100cqh);
   flex-shrink: 0;
 }
