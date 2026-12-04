@@ -777,8 +777,8 @@ function GoalRow({
   // A committed goal shows the target its line lands on, which is what the pace
   // reading is measured against. For a bench or squat multiple that is the weight
   // the goal follows today carried to the committed date (see goals.liveLocks),
-  // so it moves with the scale. A reached goal shows today's target, since that's
-  // the one it was judged met against (see isReached).
+  // so it moves with the scale. A reached goal shows no target at all: it was
+  // met against the one that stood the day it was hit (see isReached).
   const shownTarget = lock && !reached ? lock.target : goal.target
   // A target the lift can't be loaded to is also said as what it comes to on the
   // lift itself: the heaviest load there is, for the reps whose estimate reaches
@@ -836,7 +836,7 @@ function GoalRow({
         ) : (
           // A reached goal drops the reading entirely: "goal reached!" below is
           // the whole story, and a milestone that slid back after being met (see
-          // GoalSpec.milestone) would otherwise sit under its own target.
+          // goals.isReached) would otherwise sit under its own target.
           !reached && (
             <span className="text-sm text-neutral-400 tabular-nums">
               {has ? `${proj.current}` : '—'} → {shownTarget} {goal.unit}

@@ -293,6 +293,26 @@ only inside six months. The near edge is unchanged: a week, or the soonest the
 goal's pace ceiling can reach. `npm run shots -- progress goal` taps a goal,
 notes a session that started or a sheet that didn't come, and commits one.
 
+## A goal that is hit stays hit
+
+Chase's ruling (2026-12-04, after 180 lbs was met on its committed date and
+taken back by the next weigh-in): once a goal is hit it stays hit, every kind
+of goal, whatever is logged afterwards.
+
+- **Reached means some reading met the target, never that the latest one
+  does** (`goals.isReached`). Nothing that reads where you are now can reopen
+  a goal. Its date is the day it was first met (`reachedDate`), and that is
+  the day held against the committed one.
+- **A target that moves is judged as it stood on the day of the reading**
+  (`GoalSpec.targetHistory`): a single that was bodyweight when it was lifted
+  stays hit after the scale goes up. A new moving target carries its history.
+- A goal is hit once, so This Week lists it in the week it was first met and
+  not again for climbing back over it.
+- The six-pack goal is called by eye in its own row and stays as it was set.
+
+`goals.test.ts` reaches a weight goal and a ladder rung, drops both far under
+their targets, and fails if either reopens; it holds the moving target too.
+
 ## A desktop window
 
 Past 700px wide the app is in a desktop window, and it uses it (2026-11-25).

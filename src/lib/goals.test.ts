@@ -476,7 +476,7 @@ describe('buildGoals — the head-to-toe ladders', () => {
   })
 })
 
-describe('isReached judges milestones on the best reading, others on the latest', () => {
+describe('a goal that was hit stays hit', () => {
   const backslid: FlexEntry[] = [
     { date: '2026-01-01', splitDeg: 111, tailorsLeftDeg: null, tailorsRightDeg: null },
     { date: '2026-01-08', splitDeg: 94, tailorsLeftDeg: null, tailorsRightDeg: null },
@@ -492,8 +492,7 @@ describe('isReached judges milestones on the best reading, others on the latest'
     expect(isReached(goals.find((g) => g.id === 'split_120')!)).toBe(false)
   })
 
-  it('reads a bodyweight goal off the latest value, not the best', () => {
-    // A run that peaked above 180 then slid back is not at 180 now.
+  it('keeps a bodyweight goal that was hit and slid back', () => {
     const slid = buildGoals(
       inputs([
         { date: '2026-01-31', weightLbs: 178 },
@@ -501,7 +500,26 @@ describe('isReached judges milestones on the best reading, others on the latest'
         { date: '2026-02-14', weightLbs: 179 },
       ]),
     )
-    expect(isReached(slid.find((g) => g.id === GOAL_IDS.weight180)!)).toBe(false)
+    const goal = slid.find((g) => g.id === GOAL_IDS.weight180)!
+    expect(isReached(goal)).toBe(true)
+    expect(reachedDate(goal)).toBe('2026-02-07')
+  })
+
+  it('never takes a goal back, whatever kind it is and however far it falls', () => {
+    const readings = [
+      { date: '2026-01-31', weightLbs: 181 },
+      { date: '2026-02-07', weightLbs: 150 },
+    ]
+    const flex: FlexEntry[] = [
+      { date: '2026-01-31', splitDeg: 111, tailorsLeftDeg: null, tailorsRightDeg: null },
+      { date: '2026-02-07', splitDeg: 60, tailorsLeftDeg: null, tailorsRightDeg: null },
+    ]
+    const before = buildGoals({ ...inputs(readings.slice(0, 1)), flexEntries: flex.slice(0, 1) })
+    const after = buildGoals({ ...inputs(readings), flexEntries: flex })
+    const hit = before.filter(isReached).map((g) => g.id)
+    expect(hit).toContain(GOAL_IDS.weight180)
+    expect(hit).toContain('split_100')
+    expect(after.filter(isReached).map((g) => g.id)).toEqual(expect.arrayContaining(hit))
   })
 })
 
@@ -767,21 +785,9 @@ describe('goalsHitInWeek lists the goals that landed this week', () => {
     expect(goalsHitInWeek([wed, mon], thursday).map((h) => h.goal.id)).toEqual(['mon', 'wed'])
   })
 
-  it('drops a goal that touched its target this week and slid back off it', () => {
+  it('keeps a goal that hit its target this week and slid back off it', () => {
     const g = spec({
       id: 'a',
-      points: [
-        { date: '2026-02-10', value: 101 },
-        { date: '2026-02-11', value: 97 },
-      ],
-    })
-    expect(goalsHitInWeek([g], thursday)).toEqual([])
-  })
-
-  it('keeps a milestone that slid back — a rung hit stays hit', () => {
-    const g = spec({
-      id: 'a',
-      milestone: true,
       points: [
         { date: '2026-02-10', value: 101 },
         { date: '2026-02-11', value: 97 },
@@ -800,7 +806,7 @@ describe('goalsHitInWeek lists the goals that landed this week', () => {
     expect(goalsHitInWeek([g], thursday)).toEqual([])
   })
 
-  it('lists a target lost in an earlier week and won back in this one', () => {
+  it('leaves out a target hit in an earlier week, lost, and climbed back over in this one', () => {
     const g = spec({
       id: 'a',
       points: [
@@ -809,7 +815,7 @@ describe('goalsHitInWeek lists the goals that landed this week', () => {
         { date: '2026-02-10', value: 102 },
       ],
     })
-    expect(goalsHitInWeek([g], thursday)).toEqual([{ goal: g, date: '2026-02-10' }])
+    expect(goalsHitInWeek([g], thursday)).toEqual([])
   })
 
   it('leaves out a target crossed weeks ago and held ever since', () => {
@@ -824,7 +830,7 @@ describe('goalsHitInWeek lists the goals that landed this week', () => {
     expect(goalsHitInWeek([g], thursday)).toEqual([])
   })
 
-  it('dates a goal by the run it is on, not by a later reading in the same run', () => {
+  it('dates a goal by the day it was first met, not by a later reading', () => {
     const g = spec({
       id: 'a',
       points: [
@@ -845,7 +851,7 @@ describe('goalsHitInWeek lists the goals that landed this week', () => {
     expect(goalsHitInWeek(goals, thursday).map((h) => h.goal.id)).toEqual([GOAL_IDS.weight180])
   })
 
-  it('reads the real goal set — 180 lost in January and won back this week', () => {
+  it('reads the real goal set: 180 hit in January is not hit again this week', () => {
     const goals = buildGoals(
       inputs([
         { date: '2026-01-17', weightLbs: 181 },
@@ -853,9 +859,38 @@ describe('goalsHitInWeek lists the goals that landed this week', () => {
         { date: '2026-02-11', weightLbs: 180 },
       ]),
     )
-    expect(goalsHitInWeek(goals, thursday)).toEqual([
-      { goal: goals.find((g) => g.id === GOAL_IDS.weight180)!, date: '2026-02-11' },
-    ])
+    expect(goalsHitInWeek(goals, thursday)).toEqual([])
+    expect(reachedDate(goals.find((g) => g.id === GOAL_IDS.weight180)!)).toBe('2026-01-17')
+  })
+
+  it('judges a moving target on the day of the reading, so a later weigh-in cannot reopen it', () => {
+    const g = spec({
+      id: 'a',
+      movingTarget: true,
+      target: 185,
+      targetHistory: [
+        { date: '2026-01-01', value: 175 },
+        { date: '2026-03-01', value: 185 },
+      ],
+      points: [{ date: '2026-02-10', value: 176 }],
+      singles: [{ date: '2026-02-10', value: 176 }],
+    })
+    expect(isReached(g)).toBe(true)
+    expect(reachedDate(g)).toBe('2026-02-10')
+    // The other way round: a reading short of its own day's target isn't handed
+    // the goal because the target has since come down to it.
+    const fell = spec({
+      id: 'b',
+      movingTarget: true,
+      target: 170,
+      targetHistory: [
+        { date: '2026-01-01', value: 180 },
+        { date: '2026-03-01', value: 170 },
+      ],
+      points: [{ date: '2026-02-10', value: 176 }],
+      singles: [{ date: '2026-02-10', value: 176 }],
+    })
+    expect(isReached(fell)).toBe(false)
   })
 })
 

@@ -354,11 +354,19 @@ export type GoalSpec = {
   movingTarget?: boolean
   targetSlopePerWeek?: number
   /**
-   * A milestone that stays earned: "reached" is judged on the best reading ever
-   * taken, not the latest (see {@link isReached}). Set on the flexibility goals —
-   * a 111° split doesn't stop having happened because the next session came in
-   * tight — where a strength or bodyweight goal is only reached while you're
-   * actually there.
+   * What the target was on each day it changed, oldest first, for a goal whose
+   * target moves (see `movingTarget`). A reading is judged against the target
+   * that stood on its own day (see {@link isReached}), so a single that was
+   * bodyweight when it was lifted stays a goal that was hit after the scale has
+   * moved on. Absent on a fixed target, and empty before the first weigh-in.
+   */
+  targetHistory?: Point[]
+  /**
+   * A goal measured by its best: the distance still to go is owed from the best
+   * reading in the recent window rather than the latest (see {@link projectGoal}).
+   * Set on the flexibility ladders and the pull-up rungs, where a tight session
+   * reads under what the log has already shown. It no longer decides what stays
+   * reached. Every goal does (see {@link isReached}).
    */
   milestone?: boolean
   /**
@@ -391,40 +399,47 @@ function judgedPoints(goal: GoalSpec): Point[] {
   return goal.singles ?? goal.points
 }
 
-/** Whether a reading meets the target, whichever way the goal moves. */
-function meetsTarget(goal: GoalSpec, value: number): boolean {
-  return goal.direction === 'up' ? value >= goal.target : value <= goal.target
+/** Whether a value meets a target, whichever way the goal moves. */
+function meets(goal: GoalSpec, value: number, target: number): boolean {
+  return goal.direction === 'up' ? value >= target : value <= target
 }
 
 /**
- * Whether the goal is judged on the best reading it ever took rather than the
- * latest one — a milestone by declaration (see GoalSpec.milestone), and a goal
- * settled by a single because a single that was lifted stays lifted.
- *
- * A goal whose target itself moves can still come back open: a single at 175 was
- * bodyweight when it was lifted and isn't once bodyweight is 185, so "squat my
- * bodyweight" asks again. That's the target moving, not the lift being taken away.
+ * The target a reading taken on `date` is judged against: the goal's own, or for
+ * a target that moves, the one that stood that day (see GoalSpec.targetHistory),
+ * the earliest on record for a reading older than all of them.
  */
-function staysEarned(goal: GoalSpec): boolean {
-  return goal.milestone === true || goal.singles != null
+function targetOn(goal: GoalSpec, date: string): number {
+  const history = goal.targetHistory
+  if (!history || history.length === 0) return goal.target
+  let target = history[0].value
+  for (const p of history) {
+    if (p.date > date) break
+    target = p.value
+  }
+  return target
 }
 
 /**
- * Whether the goal's target has been met. A goal that stays earned is judged on
- * the best reading ever taken (see {@link staysEarned}); every other goal is judged
- * on the latest value, so a bodyweight that touched 180 and slid back isn't at 180
- * now.
+ * The first reading that met the goal's target, judged against the target as it
+ * stood on the reading's own day.
+ */
+function reachedPoint(goal: GoalSpec): Point | undefined {
+  return judgedPoints(goal).find((p) => meets(goal, p.value, targetOn(goal, p.date)))
+}
+
+/**
+ * Whether the goal's target has been met. Once a goal is hit it stays hit, so
+ * this asks whether any reading ever met it and never whether the latest one
+ * does. A bodyweight that reached 180 and slid back still reached 180, and a
+ * single that was bodyweight on the day it was lifted still was after the scale
+ * moved on (see {@link targetOn}).
+ *
+ * There is deliberately no reading that can take a goal back: nothing here looks
+ * at where you are now.
  */
 export function isReached(goal: GoalSpec): boolean {
-  const points = judgedPoints(goal)
-  if (points.length === 0) return false
-  const values = points.map((p) => p.value)
-  const measured = staysEarned(goal)
-    ? goal.direction === 'up'
-      ? Math.max(...values)
-      : Math.min(...values)
-    : values[values.length - 1]
-  return meetsTarget(goal, measured)
+  return reachedPoint(goal) != null
 }
 
 /**
@@ -438,7 +453,7 @@ export function isReached(goal: GoalSpec): boolean {
  */
 export function isReadyToAttempt(goal: GoalSpec): boolean {
   if (goal.singles == null || goal.points.length === 0 || isReached(goal)) return false
-  return meetsTarget(goal, goal.points[goal.points.length - 1].value)
+  return meets(goal, goal.points[goal.points.length - 1].value, goal.target)
 }
 
 /**
@@ -486,65 +501,26 @@ export function goalCapLbs(goal: GoalSpec, key: string): number | null {
 
 /**
  * The date the goal's target was first met, or null if no reading ever met it.
- * The first crossing rather than the latest one: that's the day it happened, and
- * it's the day a commitment should be judged against. A non-milestone goal that
- * fell back off the target and climbed to it again therefore still reports the
- * original date — the achievement keeps the date it was earned on.
+ * The first crossing rather than a later one: that's the day it happened, it's
+ * the day a commitment is judged against, and a goal that fell back off its
+ * target keeps it.
  */
 export function reachedDate(goal: GoalSpec): string | null {
   return reachedPoint(goal)?.date ?? null
-}
-
-function reachedPoint(goal: GoalSpec): Point | undefined {
-  return judgedPoints(goal).find((p) => meetsTarget(goal, p.value))
 }
 
 /** A goal that landed, and the day it landed on. */
 export type GoalHit = { goal: GoalSpec; date: string }
 
 /**
- * The day a non-milestone goal became reached and has been reached ever since —
- * the first reading of the unbroken run of at-target readings that ends at the
- * latest one, or null when the latest reading isn't at target.
+ * The goals whose target was first met inside the Mon–Sun week containing
+ * `today`, earliest first: the week's finished goals, for the Today tab to show
+ * next to the week's PRs.
  *
- * Not the same question {@link reachedDate} answers. That one reports the day the
- * target was *first* met and keeps reporting it, which is what a goal's own row
- * wants: the achievement keeps the date it was earned on. But a goal that is only
- * reached while you're actually there can be earned more than once — a bodyweight
- * that crossed 180 in January, spent February under it and crossed back this week
- * is at 180 now, and it got there this week. Dating that by January would hide it
- * from the week it happened in, which is the one week it's news.
- *
- * Reading the run backwards from the newest point is what makes it stop being news
- * afterwards: a goal crossed in January and held since has a run that starts in
- * January, so it's listed once, in January's week, and not again for as long as
- * it holds.
- */
-function heldSinceDate(goal: GoalSpec): string | null {
-  const points = judgedPoints(goal)
-  let start: string | null = null
-  for (let i = points.length - 1; i >= 0 && meetsTarget(goal, points[i].value); i--) start = points[i].date
-  return start
-}
-
-/**
- * The goals whose target was met inside the Mon–Sun week containing `today`,
- * earliest first — the week's finished goals, for the Today tab to show next to
- * the week's PRs.
- *
- * A goal counts only while it's still reached (see {@link isReached}). A
- * bodyweight goal that was touched on Tuesday and slid back off by Friday is one
- * the Goals panel shows as still open, and a Today tab cheering it in the same
- * week would be contradicting the panel rather than reporting the week. The
- * milestone goals — the ladders — stay earned by their own rule, so they stay
- * listed for the rest of the week however the next session read.
- *
- * Which day a goal landed on follows the same split. A goal that stays earned — a
- * milestone, or one a single settled — keeps the date it was earned on
- * ({@link reachedDate}); every other goal is dated by the day the run it's
- * currently on began ({@link heldSinceDate}), so a target crossed, lost and crossed
- * again is reported in the week it was won back rather than being silently credited
- * to the first time.
+ * A goal is hit once (see {@link isReached}), so it's listed in the week that
+ * happened and stays listed for the rest of it however the next reading came in.
+ * It is not listed again in a later week for climbing back over a target it had
+ * already met.
  *
  * The six-pack goal is left out: it's called by eye rather than read off the
  * body-fat estimate (see the Goals panel's SixPackRow), so the day a tape
@@ -555,8 +531,8 @@ export function goalsHitInWeek(goals: GoalSpec[], today: Date = new Date()): Goa
   const week = weekStartISO(toISODate(today))
   const hits: GoalHit[] = []
   for (const goal of goals) {
-    if (goal.id === GOAL_IDS.sixPack || !isReached(goal)) continue
-    const date = staysEarned(goal) ? reachedDate(goal) : heldSinceDate(goal)
+    if (goal.id === GOAL_IDS.sixPack) continue
+    const date = reachedDate(goal)
     if (date && weekStartISO(date) === week) hits.push({ goal, date })
   }
   return hits.sort((a, b) => a.date.localeCompare(b.date))
@@ -571,9 +547,8 @@ export function goalsHitInWeek(goals: GoalSpec[], today: Date = new Date()): Goa
  * it's assembled from.
  *
  * A milestone measures its gap from the best reading in the recent window rather
- * than the last one (see predictions.bestOf). It's the same rule {@link isReached}
- * already applies: a milestone is earned at your best, so the distance to the next
- * one is owed from your best too. The ladders need it most — a warm split lands a
+ * than the last one (see predictions.bestOf): a rung is earned at your best, so
+ * the distance to the next one is owed from your best too. The ladders need it most — a warm split lands a
  * few degrees under its own best whenever the warm-up was short, and reading the
  * gap off that one session put the next rung further away than the log's own best
  * says it is, while the rung that same best had already cleared stayed cleared.
@@ -790,6 +765,10 @@ export function buildGoals({
   // UNWEIGHED_TARGET stands in for "no bodyweight logged yet", so a moving target
   // can't be 0 and read as already reached.
   const bwTarget = (mult: number) => (currentBw > 0 ? Math.round(currentBw * mult * 10) / 10 : UNWEIGHED_TARGET)
+  // The same target on every weigh-in before this one, so a lift is judged against
+  // the bodyweight it was lifted at (see GoalSpec.targetHistory).
+  const bwTargetHistory = (mult: number): Point[] =>
+    bwPoints.map((p) => ({ date: p.date, value: Math.round(p.value * mult * 10) / 10 }))
 
   return [
     {
@@ -825,6 +804,7 @@ export function buildGoals({
       singles: benchSingles,
       capLbs: benchCap,
       target: bwTarget(1),
+      targetHistory: bwTargetHistory(1),
       direction: 'up',
       movingTarget: true,
       targetSlopePerWeek: bwGain,
@@ -861,6 +841,7 @@ export function buildGoals({
       points: squatPoints,
       singles: squatSingles,
       target: bwTarget(1),
+      targetHistory: bwTargetHistory(1),
       direction: 'up',
       movingTarget: true,
       targetSlopePerWeek: bwGain,
@@ -877,6 +858,7 @@ export function buildGoals({
       points: squatPoints,
       singles: squatSingles,
       target: bwTarget(1.5),
+      targetHistory: bwTargetHistory(1.5),
       direction: 'up',
       movingTarget: true,
       targetSlopePerWeek: bwGain * 1.5,
