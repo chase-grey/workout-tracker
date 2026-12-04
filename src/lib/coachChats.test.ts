@@ -8,6 +8,7 @@ import {
   MAX_CHARS,
   MAX_CHATS,
   pruneChats,
+  resumedTurns,
   withChat,
   withoutChat,
   type KeptChat,
@@ -121,6 +122,33 @@ describe('chats leaving', () => {
     chats = withChat(chats, 'a', ask('one'), new Date('2026-11-25T10:00:00Z'))
     chats = withChat(chats, 'b', ask('two'), new Date('2026-11-25T11:00:00Z'))
     expect(withoutChat(chats, 'b').map((c) => c.id)).toEqual(['a'])
+  })
+})
+
+describe('carrying on a past chat', () => {
+  it('brings back every turn as it was, under the same chat', () => {
+    const store = memoryStore()
+    keepChat('a', ask('why is my bench stuck'), store)
+    const [chat] = loadChats(store)
+    const turns = resumedTurns(chat)
+    expect(turns).toEqual(chat.turns)
+    // Carrying on keeps it as the same chat, with the start it had.
+    keepChat('a', [...turns, ...ask('and my squat')], store)
+    const after = loadChats(store)
+    expect(after).toHaveLength(1)
+    expect(after[0].turns).toHaveLength(4)
+    expect(after[0].startedAt).toBe(chat.startedAt)
+  })
+
+  it('never brings back a proposal that can still be approved', () => {
+    const chat: KeptChat = { id: 'a', startedAt: '', updatedAt: '', turns: [
+      { role: 'system', content: 'the coach wants to change your plan', proposal: { changes: ['bench 3×8'], status: 'pending' } },
+      { role: 'system', content: 'the coach wants to change your plan', proposal: { changes: ['row 4×10'], status: 'approved' } },
+    ] }
+    const turns = resumedTurns(chat)
+    expect(turns.map((t) => t.proposal?.status)).toEqual(['rejected', 'approved'])
+    // The kept chat itself is left as it was.
+    expect(chat.turns[0].proposal?.status).toBe('pending')
   })
 })
 
