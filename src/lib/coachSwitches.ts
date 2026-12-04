@@ -1,10 +1,11 @@
 /**
- * The coach's three switches (edit plan, keep context, report issues), kept on
- * the device. Each stays as it was left until it is tapped again: through a
- * reload onto an update, a closed app, a filed report. All three start off on a
- * device that has never set them.
+ * The coach's switches (edit plan, report issues), kept on the device. Each
+ * stays as it was left until it is tapped again: through a reload onto an
+ * update, a closed app, a filed report. Both start off on a device that has
+ * never set them. What the coach is given of the conversation is not a switch
+ * (see lib/coachThread).
  */
-export type CoachSwitches = { planEdits: boolean; keepContext: boolean; issues: boolean }
+export type CoachSwitches = { planEdits: boolean; issues: boolean }
 
 const KEY = 'wt:coachSwitches'
 
@@ -27,7 +28,7 @@ export function loadCoachSwitches(store: Store | undefined = deviceStore()): Coa
     // Nothing readable was kept: every switch starts off.
   }
   // Only a kept `true` turns one on, so anything else found there reads as off.
-  return { planEdits: kept.planEdits === true, keepContext: kept.keepContext === true, issues: kept.issues === true }
+  return { planEdits: kept.planEdits === true, issues: kept.issues === true }
 }
 
 export function saveCoachSwitches(switches: CoachSwitches, store: Store | undefined = deviceStore()): void {

@@ -58,7 +58,7 @@ const streaks: StreakState = { streak: 7, freezes: 2 }
 const allSkills = { planEdits: true, issues: true }
 
 describe('buildSystemPrompt', () => {
-  const prompt = buildSystemPrompt({ today, plan: PLAN, workouts, bodyWeights, streaks, skills: allSkills })
+  const prompt = buildSystemPrompt({ today, plan: PLAN, workouts, bodyWeights, measurements: [], streaks, skills: allSkills })
 
   it('includes the current date', () => {
     expect(prompt).toContain('2026-07-01')
@@ -192,6 +192,7 @@ describe('buildSystemPrompt', () => {
         w.exercise === 'incline_bench' ? { ...w, notes: 'discomfort: shoulder' } : w,
       ),
       bodyWeights,
+      measurements: [],
       streaks,
       skills: allSkills,
     })
@@ -214,7 +215,7 @@ describe('buildSystemPrompt', () => {
 // goal became two invented stretches in the first place.
 describe('buildSystemPrompt with a tool set switched off', () => {
   const build = (skills: { planEdits: boolean; issues: boolean }) =>
-    buildSystemPrompt({ today, plan: PLAN, workouts, bodyWeights, streaks, skills })
+    buildSystemPrompt({ today, plan: PLAN, workouts, bodyWeights, measurements: [], streaks, skills })
 
   it('drops the plan tools and points at the button that brings them back', () => {
     const p = build({ planEdits: false, issues: true })
@@ -278,6 +279,7 @@ describe('buildSystemPrompt for someone other than the owner', () => {
         plan: livePlan,
         workouts: [],
         bodyWeights: [],
+        measurements: [],
         streaks,
         skills: allSkills,
         profile,
@@ -383,7 +385,7 @@ describe('buildSystemPrompt for someone other than the owner', () => {
 
 describe('buildSystemPrompt for the owner', () => {
   it('keeps the owner-only lines with no profile, and no about-person block', () => {
-    const p = buildSystemPrompt({ today, plan: PLAN, workouts, bodyWeights, streaks, skills: allSkills })
+    const p = buildSystemPrompt({ today, plan: PLAN, workouts, bodyWeights, measurements: [], streaks, skills: allSkills })
     expect(p).toContain('heaviest dumbbell')
     expect(p).toContain('cable pulldown machine')
     expect(p).toContain('incline weighted sit-up')

@@ -1,8 +1,8 @@
 /**
  * The coach's past chats, kept on the device.
  *
- * A chat is one thread: with "keep context" off that is a question and its
- * answer, with it on everything said until the thread is let go. Each is saved
+ * A chat is one thread: everything said until it was left alone long enough
+ * to be over (lib/coachThread). Each is saved
  * as it grows, so a reload, a closed app or an answer that never came still
  * leaves what was asked and what came back (Chase, 2026-11-25: a report the
  * coach failed to file was gone with the thread, and nobody could say what it

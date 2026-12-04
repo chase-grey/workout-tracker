@@ -3,7 +3,9 @@ import { holdUpdates } from '../../lib/version'
 import { useData } from '../../store/DataContext'
 import { buildSystemPrompt, reportToggleLabel, type CoachSkills } from '../../lib/chatPrompt'
 import { loadCoachSwitches, saveCoachSwitches } from '../../lib/coachSwitches'
-import { keepChat } from '../../lib/coachChats'
+import { keepChat, loadChats } from '../../lib/coachChats'
+import { threadLapsed, threadToResume, turnsToSend } from '../../lib/coachThread'
+import { followEnd } from '../../lib/stickToEnd'
 import { v4 as uuid } from 'uuid'
 import { PastChats } from './PastChats'
 import { coachFeedbackMessage } from '../../lib/coachFeedback'
@@ -86,27 +88,35 @@ type Turn = {
 }
 
 // ChatTab unmounts whenever you leave the coach tab or start a workout, so the
-// toggles and the thread outlive the component — otherwise "keep context" would
-// forget itself the moment you looked at anything else.
+// toggles and the thread outlive the component: a look at another tab between
+// an answer and the reply to it must not lose what the reply is about.
 //
-// The three switches are kept on the device (lib/coachSwitches): each stays as
-// it was left until it is tapped again, through a reload or a closed app. On a
-// device that has never set them they all start off: most days nothing about
-// the plan changes and nothing needs writing up, the two plan tools are by far
+// The switches are kept on the device (lib/coachSwitches): each stays as it
+// was left until it is tapped again, through a reload or a closed app. On a
+// device that has never set them they start off: most days nothing about the
+// plan changes and nothing needs writing up, the two plan tools are by far
 // the largest schemas we send, and a report tool that is always there gets
 // used when nobody asked for a report.
 //
-// The thread is not brought back after a reload, but it is not lost either:
-// every thread is saved as it grows as one past chat (lib/coachChats), under
-// the id held here from its first turn until the thread is let go.
+// The thread carries on until it has been left alone for an hour, and then
+// the next message starts a new one (lib/coachThread). Every thread is saved
+// as it grows as one past chat (lib/coachChats), under the id held here, and
+// the newest of those is picked up again after a reload or a closed app if it
+// has not lapsed.
 const kept = loadCoachSwitches()
-const session: { keepContext: boolean; skills: CoachSkills; turns: Turn[]; chatId: string | null } = {
-  keepContext: kept.keepContext,
+const session: { skills: CoachSkills; turns: Turn[]; chatId: string | null; lastAt: number | null } = {
   skills: { planEdits: kept.planEdits, issues: kept.issues },
   turns: [],
   chatId: null,
+  lastAt: null,
 }
-const keepSwitches = () => saveCoachSwitches({ ...session.skills, keepContext: session.keepContext })
+const resumed = threadToResume(loadChats())
+if (resumed) {
+  session.turns = resumed.turns
+  session.chatId = resumed.id
+  session.lastAt = resumed.lastAt
+}
+const keepSwitches = () => saveCoachSwitches(session.skills)
 
 const UPDATE_PLAN_TOOL: Tool = {
   type: 'function',
@@ -496,12 +506,13 @@ export function ChatTab({
     updateFlexPlan,
     flagDiscomfort,
   } = useData()
-  // Only a kept thread comes back: with the toggle off, what's on screen has to
-  // match what the coach was given, which is nothing yet.
+  // The thread comes back with the tab unless it has lapsed, so what's on
+  // screen is what the next message will be sent with.
   const [turns, setTurnsState] = useState<Turn[]>(() => {
-    if (!session.keepContext) {
+    if (threadLapsed(session.lastAt)) {
       session.turns = []
       session.chatId = null
+      session.lastAt = null
     }
     return session.turns
   })
@@ -510,6 +521,7 @@ export function ChatTab({
   const setTurns = (next: Turn[]) => {
     session.turns = next
     if (next.length > 0) {
+      session.lastAt = Date.now()
       session.chatId ??= uuid()
       keepChat(session.chatId, next)
     }
@@ -524,17 +536,8 @@ export function ChatTab({
   useEffect(() => (loading ? holdUpdates() : undefined), [loading])
   // The reply as it streams in, before it becomes a turn.
   const [pending, setPending] = useState('')
-  // Off by default: each message starts a fresh conversation, so an answer is
-  // never coloured by whatever was asked before it. Once it's on it stays on
-  // until it is tapped off, tab switches, workouts and reloads included.
-  const [keepContext, setKeepContext] = useState(session.keepContext)
-  const toggleKeepContext = () => {
-    session.keepContext = !keepContext
-    setKeepContext(!keepContext)
-    keepSwitches()
-  }
-  // Which tool sets this conversation gets. Same deal as the toggle above: the
-  // choice is the session's, not this mount's.
+  // Which tool sets this conversation gets. The choice is the session's, not
+  // this mount's.
   const [skills, setSkillsState] = useState(session.skills)
   const toggleSkill = (name: keyof CoachSkills) => {
     session.skills = { ...session.skills, [name]: !session.skills[name] }
@@ -641,8 +644,12 @@ export function ChatTab({
     setTurns(next)
   }
 
+  // The thread follows its own end as it grows, until you scroll up to read;
+  // it takes up following again when you come back down (lib/stickToEnd).
+  const follow = useRef({ stick: true, top: 0 })
+  const scroller = () => endRef.current?.closest('main') ?? null
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (follow.current.stick) endRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [turns, pending, loading])
 
   // The keyboard shrinks the thread from the bottom, a little each frame while
@@ -650,7 +657,8 @@ export function ChatTab({
   // rather than scrolling to where it was when the animation began.
   const keyboardOpen = useKeyboardOpen()
   useEffect(() => {
-    if (!keyboardOpen) return
+    // Someone reading further up is left where they are.
+    if (!keyboardOpen || !follow.current.stick) return
     const until = performance.now() + 350
     let frame = requestAnimationFrame(function pin(now) {
       endRef.current?.scrollIntoView()
@@ -667,6 +675,36 @@ export function ChatTab({
   // While the composer is on screen the keyboard slides over the page rather
   // than resizing it, where the browser can do that (see overlayKeyboard).
   useEffect(() => (hasKey ? overlayKeyboard() : undefined), [hasKey])
+  useEffect(() => {
+    const el = scroller()
+    if (!el) return
+    const onScroll = () => {
+      follow.current = followEnd(follow.current, {
+        top: el.scrollTop,
+        height: el.scrollHeight,
+        client: el.clientHeight,
+      })
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [hasKey])
+  // A browser brings a field being typed into back into view, and this field
+  // is stuck to the bottom of a scroller whose end is where it really lives:
+  // typed into while reading further up, it would drag the thread down to the
+  // end on every letter. Where the thread stood is noted before each letter
+  // and put back after it.
+  const readingAt = useRef<number | null>(null)
+  const noteReadingPlace = () => {
+    readingAt.current = follow.current.stick ? null : (scroller()?.scrollTop ?? null)
+  }
+  const holdReadingPlace = () => {
+    const top = readingAt.current
+    if (top == null) return
+    requestAnimationFrame(() => {
+      const el = scroller()
+      if (el && el.scrollTop !== top) el.scrollTop = top
+    })
+  }
 
   // `preset` is a starter question tapped on an empty thread, sent as typed.
   const starters = coachStarters(settings.profile)
@@ -679,12 +717,14 @@ export function ChatTab({
     if (answerLoading) return
     if (answerTarget) return sendAnswer(answerTarget, text)
 
-    // Without "keep context" the thread starts over on every send, so what's on
-    // screen is exactly what the coach was given.
-    const priorTurns = keepContext ? turns : []
+    // The message carries on the thread on screen, unless that thread has been
+    // left alone long enough to be over (lib/coachThread).
+    const priorTurns = threadLapsed(session.lastAt) ? [] : turns
     // A thread that starts over is a new past chat, not more of the last one.
     if (priorTurns.length === 0) session.chatId = null
     const base: Turn[] = [...priorTurns, { role: 'user', content: text }]
+    // Sending is asking to see the answer, wherever the thread was scrolled to.
+    follow.current.stick = true
     setTurns(base)
     setInput('')
     setPending('')
@@ -713,9 +753,8 @@ export function ChatTab({
         role: 'system',
         content: planSnapshot(plan, flexPlans, skills.planEdits, settings.profile),
       },
-      ...priorTurns
-        .filter((t) => t.role !== 'system')
-        .map((t) => ({ role: t.role, content: t.content }) as RawMessage),
+      // Of a long thread only the newest turns go; the screen keeps them all.
+      ...turnsToSend(priorTurns).map((t) => ({ role: t.role, content: t.content }) as RawMessage),
       { role: 'user', content: text },
     ]
 
@@ -921,16 +960,13 @@ export function ChatTab({
        its containing block. The other half is the bar's own -bottom-4 (see
        below), which is what actually sends it down there. */
     <div className="-mb-4 flex min-h-[calc(100%+1rem)] flex-col">
-      {/* Equal columns rather than a right-aligned row: the three switches are
-          the same kind of thing, so they split the width evenly and each one
-          sits where it always sits. Past chats is not a switch, so it sits at
-          the end of the row at a button's own width. */}
-      <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 pb-2">
+      {/* Equal columns rather than a right-aligned row: the switches are the
+          same kind of thing, so they split the width evenly and each one sits
+          where it always sits. Past chats is not a switch, so it sits at the
+          end of the row at a button's own width. */}
+      <div className="grid grid-cols-[1fr_1fr_auto] gap-2 pb-2">
         <Toggle on={skills.planEdits} onClick={() => toggleSkill('planEdits')}>
           edit plan
-        </Toggle>
-        <Toggle on={keepContext} onClick={toggleKeepContext}>
-          keep context
         </Toggle>
         <Toggle on={skills.issues} onClick={() => toggleSkill('issues')}>
           {reportToggleLabel(owner)}
@@ -1088,7 +1124,11 @@ export function ChatTab({
         <div className="flex gap-2">
           <input
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onBeforeInput={noteReadingPlace}
+            onChange={(e) => {
+              setInput(e.target.value)
+              holdReadingPlace()
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void send()
             }}

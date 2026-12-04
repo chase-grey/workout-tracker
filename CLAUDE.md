@@ -569,6 +569,17 @@ cut (`lib/phasePace`, drawn by `BulkGradePanel`).
 - `SHOTS_SNAPSHOT=<file> npm run shots -- progress` draws Progress on another
   history, which is how the cut and the no-body-fat panel were looked at.
 
+## Every sheet has a handle, and answers back
+
+Chase, 2026-12-04, after back left a sheet standing: a bottom sheet's panel
+opens with `<SheetHandle onClose={…} />` (`components/SheetHandle`). The bar
+is dragged down to close the sheet (`lib/sheetSwipe`: a long pull or a short
+flick, anything less springs back), and the same component claims Android
+back, so a sheet cannot be written that back falls through. A sheet with a
+step of its own to take back first passes `onBack` (past chats). In a desktop
+window a sheet is a dialog and the bar is not drawn. `sheets.test.ts` fails on
+a sheet without one.
+
 ## UI copy
 
 No explanatory subtext, hint captions, or "how to use this" sentences under
@@ -621,12 +632,38 @@ change both repos together.
 
 ## The coach's switches stay as they were left
 
-Chase, 2026-11-25. Edit plan, keep context and report issues are kept on the
-device (`lib/coachSwitches.ts`): each stays as it was set until it is tapped
-again, through a reload onto an update, a closed app and a filed report. All
-three start off on a device that has never set them. Nothing but its own tap
-changes a switch, and a new switch on the coach is kept the same way. The
-thread itself is not brought back. `coachSwitches.test.ts` holds this.
+Chase, 2026-11-25. Edit plan and report issues are kept on the device
+(`lib/coachSwitches.ts`): each stays as it was set until it is tapped again,
+through a reload onto an update, a closed app and a filed report. Both start
+off on a device that has never set them. Nothing but its own tap changes a
+switch, and a new switch on the coach is kept the same way.
+`coachSwitches.test.ts` holds this.
+
+## The coach keeps its own context
+
+Chase, 2026-12-04: "get rid of keep context & manage context automatically".
+There is no switch for what the coach is given of the conversation
+(`lib/coachThread.ts`):
+
+- **A message always goes with the thread it was typed under.** A follow-up
+  that arrived without the answer it followed was issue #56.
+- **A thread left alone for an hour is over**, and the next message starts a
+  new one. The thread comes back with the tab, and after a reload or a closed
+  app, as long as it has not lapsed; a proposal in a thread brought back after
+  a reload is a note of what it was, not something to approve.
+- **Of a long thread only the newest 24,000 characters are sent**, whole turns
+  at a time; the screen keeps all of it. The app's own notes and answers that
+  were errors are never sent.
+- **The coach reads body fat as well as weight** (`measurements`, a required
+  field of `buildSystemPrompt`, so no caller can leave it out). It was logged
+  for months and never passed (issue #57). Calories eaten and the stretch
+  log are still not passed; whether they should be is Chase's call.
+- **The thread follows its own end until you scroll up**, and takes up again
+  when you come back down (`lib/stickToEnd`). Nothing but a message you send
+  moves a thread you are reading: not the answer arriving, the keyboard, or a
+  letter typed.
+- **Replies are Markdown, tables included** (`lib/markdown`), and a table
+  wider than its bubble scrolls sideways inside it.
 
 ## The coach's past chats
 
@@ -634,8 +671,7 @@ Chase, 2026-11-25, after a report the coach failed to file was gone with its
 thread: every thread is kept on the device as one past chat, saved as it
 grows (`lib/coachChats`, `setTurns` in `ChatTab`), and read back from the
 history button at the end of the coach's switches (`features/chat/PastChats`).
-With keep context off a chat is one question and its answer; with it on, the
-thread until it is let go.
+A chat is one thread, from its first message until it lapsed (see above).
 
 - A past chat is for reading: nothing in it can be approved or sent again.
 - They stay on the device that had them, never synced.

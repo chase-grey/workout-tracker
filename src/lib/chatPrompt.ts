@@ -394,7 +394,7 @@ export function buildSystemPrompt(input: {
   workouts: WorkoutRow[]
   bodyWeights: BodyWeightEntry[]
   /** Body measurements, read for their body fat %; history included for the owner. */
-  measurements?: MeasurementEntry[]
+  measurements: MeasurementEntry[]
   streaks: StreakState
   skills: CoachSkills
   profile?: Profile | null
@@ -447,7 +447,7 @@ export function buildSystemPrompt(input: {
   return [
     "You are a fitness assistant for a single user. Answer using the user's actual training data below. Be concise, practical, and specific — reference their real numbers, exercises, and trends. If the data does not cover a question, say so briefly.",
     ``,
-    'Your replies are rendered as Markdown on a phone, so short bullet lists, bold, and inline code all display properly. Keep the formatting light — no tables, and no heading above a two-line answer.',
+    'Your replies are rendered as Markdown on a phone, so short bullet lists, bold, and inline code all display properly. Keep the formatting light: no heading above a two-line answer. A table displays properly too, so use one when the answer compares several things across the same few figures; keep it to four columns or fewer, with short cells, because the screen is narrow.',
     ``,
     ...renderTools(skills, owner),
     ...newcomer,
@@ -469,7 +469,7 @@ export function buildSystemPrompt(input: {
     renderBodyWeights(recentWeights),
     ``,
     ...(readsBodyFat(profile)
-      ? [`## Body fat % (last 90 days)`, renderBodyFat(input.measurements ?? [], inWindow), ``]
+      ? [`## Body fat % (last 90 days)`, renderBodyFat(input.measurements, inWindow), ``]
       : []),
     ...(cardioOn ? [`## Cardio (last 4 weeks)`, ...renderCardio(input.cardio ?? [], today), ``] : []),
     ...(cardioOn && planActive(input.cardioPlan, todayISO)

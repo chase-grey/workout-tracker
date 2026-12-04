@@ -546,7 +546,7 @@ const APP_FLOWS = [
     // switched on with a key for a service at a closed port: the one question
     // asked goes nowhere, and has to be in the list all the same.
     family: 'coach',
-    ids: ['coach/switches', 'coach/past-chats-none', 'coach/past-chats-after-asking', 'coach/past-chats', 'coach/past-chat', 'coach/past-chat-remove'],
+    ids: ['coach/switches', 'coach/thread', 'coach/sheet-dragged', 'coach/past-chats-none', 'coach/past-chats-after-asking', 'coach/past-chats', 'coach/past-chat', 'coach/past-chat-remove'],
     async run({ page, take, note, base }) {
       const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString()
       const asked = [
@@ -557,7 +557,9 @@ const APP_FLOWS = [
         'swap the cable fly for something I can do at home',
       ]
       const chats = Array.from({ length: 50 }, (_, i) => {
-        const at = ago(i === 0 ? 1 : i * 30)
+        // The newest was added to twelve minutes ago: a thread that has not lapsed,
+        // so the coach opens on it.
+        const at = ago(i === 0 ? 0.2 : i * 30)
         const text = asked[i % asked.length]
         const turns =
           i === 0
@@ -567,6 +569,8 @@ const APP_FLOWS = [
                 { role: 'user', content: 'try again' },
                 { role: 'system', content: 'filed #53 — Test issue from the coach' },
                 { role: 'assistant', content: 'Filed as **#53**.' },
+                { role: 'user', content: 'how do my lifts compare to last month' },
+                { role: 'assistant', content: 'Up on three of four:\n\n| lift | nov 4 | dec 3 | change |\n|:--|--:|--:|--:|\n| bench press | 180x6 | **185x6** | +5 |\n| weighted pull-up | 0x6 | 0x8 | +2 reps |\n| leg press | 360x10 | 380x10 | +20 |\n| overhead press | 110x6 | 110x6 | none |\n\nThe press is the one to watch.' },
                 { role: 'system', content: 'the coach wants to change your plan', proposal: { changes: ['bench press: 3 sets of 6–8 → 4 sets of 5'], status: 'pending' } },
                 { role: 'assistant', content: 'something went wrong.', error: true },
               ]
@@ -611,6 +615,40 @@ const APP_FLOWS = [
         await take('coach/past-chats-after-asking')
       } else note('coach: no starter question to ask')
       if (!(await open(chats))) return note('coach: no "past chats" button with chats kept')
+      // The thread that had not lapsed is back on screen, its table drawn as one,
+      // and there are two switches: what the coach is given is not one of them.
+      await sleep(600)
+      await take('coach/thread')
+      if (!(await page.eval(`!!document.querySelector('main table')`))) note('coach: the thread did not come back, or its table is not drawn as a table')
+      const switches = await page.eval(`[...document.querySelectorAll('button[aria-pressed]')].filter((b) => b.getClientRects().length > 0).map((b) => b.textContent)`)
+      if (switches.length !== 2) note(`coach: the switches are ${JSON.stringify(switches)}, not edit plan and report issues`)
+      const tableFits = await page.eval(`(() => { const t = document.querySelector('main table'); if (!t) return true; const b = t.closest('.rounded-2xl').getBoundingClientRect(); return b.right <= innerWidth && b.left >= 0 })()`)
+      if (!tableFits) note('coach: a table pushes its bubble off the screen')
+      // A sheet answers back, and its bar drags it shut.
+      const sheetUp = () => page.eval(`!!document.querySelector('[role="dialog"]')`)
+      await page.eval(pressJs('past chats'))
+      await sleep(400)
+      if (!(await page.eval(`!!document.querySelector('[role="dialog"] .sheet-handle')`))) note('coach: the past chats sheet has no handle')
+      await page.eval(`(history.back(), true)`)
+      await sleep(500)
+      if (await sheetUp()) note('coach: back left the past chats sheet standing')
+      await page.eval(pressJs('past chats'))
+      await sleep(400)
+      const drag = (type, y) => `document.querySelector('.sheet-handle').dispatchEvent(new PointerEvent('${type}', { bubbles: true, pointerId: 7, clientX: 195, clientY: ${y} }))`
+      const y0 = await page.eval(`Math.round(document.querySelector('.sheet-handle').getBoundingClientRect().top + 12)`)
+      await page.eval(`(${drag('pointerdown', y0)}, ${drag('pointermove', y0 + 60)}, true)`)
+      await sleep(100)
+      await take('coach/sheet-dragged')
+      await page.eval(`(${drag('pointermove', y0 + 30)}, ${drag('pointerup', y0 + 30)}, true)`)
+      await sleep(900)
+      if (!(await sheetUp())) note('coach: a nudge on the handle closed the sheet')
+      else {
+        await page.eval(`(${drag('pointerdown', y0)}, ${drag('pointermove', y0 + 160)}, true)`)
+        await sleep(100)
+        await page.eval(`(${drag('pointerup', y0 + 160)}, true)`)
+        await sleep(500)
+        if (await sheetUp()) note('coach: dragging the handle down did not close the sheet')
+      }
       await page.eval(pressJs('past chats'))
       await sleep(400)
       const rows = await page.eval(`document.querySelectorAll('[role="dialog"] .divide-y > button').length`)
@@ -711,6 +749,7 @@ const APP_FLOWS = [
       'session/lift-how-to',
       'session/lift-menu',
       'session/lift-paused',
+      'session/lift-checklist',
       'session/lift-round',
       'session/lift-round-sides-apart',
       'session/lift-round-sides-together',
@@ -788,6 +827,9 @@ const APP_FLOWS = [
         await sleep(1200)
         await page.eval(pressContainingJs('View checklist'))
         await sleep(900)
+        // The checklist, with the bar it is dragged shut by.
+        await take('session/lift-checklist')
+        if (!(await page.eval(`!!document.querySelector('.sheet-handle')`))) note('session: the workout checklist has no handle')
         const onRound = await page.eval(`(() => {
           const b = [...document.querySelectorAll('button:not([aria-label])')].find((b) => (b.textContent ?? '').includes('triceps circuit') && b.getClientRects().length > 0)
           if (!b) return false
