@@ -687,12 +687,42 @@ const APP_FLOWS = [
     // away under it. Both times the answer has to be in the thread when the
     // coach is opened again. The prompt it was sent is read for the height.
     family: 'coach',
-    ids: ['coach/answer-after-leaving', 'coach/answer-after-reload'],
+    ids: ['coach/answer-after-leaving', 'coach/answer-after-reload', 'coach/answer-while-away', 'coach/answer-while-away-reload'],
     async run({ page, take, note, base }) {
       const ANSWER = 'Your bench is up five pounds on last month.'
+      // What the backend answers when it is told to finish a question itself.
+      const AWAY = 'Finished while you were away: bench is up five pounds.'
       const asked = []
+      // The backend's side of a question handed over (see lib/coachRelay): what
+      // was parked, what it was told to go on, and the answers it holds.
+      const parked = []
+      const gone = []
+      const results = new Map()
       const slow = createHttpServer((req, res) => {
         const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }
+        const at = new URL(req.url, 'http://x')
+        if (at.pathname === '/exec') {
+          const route = at.searchParams.get('route')
+          const reply = (value) => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(value))
+          if (req.method !== 'POST') {
+            if (route === 'version') return reply({ version: 9999 })
+            if (route === 'coach_result') return reply(results.get(at.searchParams.get('id')) ?? { status: 'parked' })
+            return reply(route === 'settings' || route === 'plan' || route === 'share' || route === 'account' ? null : [])
+          }
+          let body = ''
+          req.on('data', (c) => (body += c))
+          req.on('end', () => {
+            const sent = JSON.parse(body || '{}')
+            if (route === 'coach_park') parked.push(sent)
+            if (route === 'coach_go') {
+              gone.push(sent)
+              results.set(sent.id, { status: 'running' })
+              setTimeout(() => results.set(sent.id, { status: 'done', text: AWAY, reads: [{ kind: 'calories', from: '', to: '' }] }), 1500)
+            }
+            reply({ saved: 1 })
+          })
+          return
+        }
         if (req.method !== 'POST') return res.writeHead(204, cors).end()
         let body = ''
         req.on('data', (c) => (body += c))
@@ -740,7 +770,9 @@ const APP_FLOWS = [
         await page.eval(`(localStorage.setItem('wt:coachChats', '[]'), true)`)
         if (!(await openCoach())) return note('coach: no coach tab to ask on a second time')
         if (!(await page.eval(pressJs('how is my strength', false)))) return note('coach: no starter question the second time')
-        await sleep(600)
+        // Not before the question has left the page: a slow browser can take a moment.
+        for (let i = 0; i < 30 && asked.length < 2; i++) await sleep(100)
+        await sleep(300)
         if (!(await openCoach())) return note('coach: no coach tab after the reload')
         if (await answered()) note('coach: the answer was on screen before it could have come')
         await sleep(4500)
@@ -751,6 +783,53 @@ const APP_FLOWS = [
         if (!(await openCoach())) return note('coach: no coach tab after the answer')
         await sleep(1500)
         if (asked.length !== 3) note('coach: an answered question was asked again on the next load')
+
+        // The phone put away with the answer still coming: the backend is told
+        // to finish it, and its answer is in the thread when the app is back.
+        const away = (hidden) => page.eval(`(() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => ${hidden} })
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${hidden ? 'hidden' : 'visible'}' })
+          document.dispatchEvent(new Event('visibilitychange'))
+          return true
+        })()`)
+        const awayAnswered = () => page.eval(`(() => { const t = document.querySelector('main')?.textContent ?? ''; return t.includes(${JSON.stringify(AWAY)}) && t.includes('read your calories') })()`)
+        await page.eval(`(() => {
+          const s = JSON.parse(localStorage.getItem('wt.settings'))
+          localStorage.setItem('wt.settings', JSON.stringify({ ...s, apiUrl: 'http://127.0.0.1:${slow.address().port}/exec' }))
+          localStorage.setItem('wt:coachChats', '[]')
+          return true
+        })()`)
+        if (!(await openCoach())) return note('coach: no coach tab with a backend to hand over to')
+        if (!(await page.eval(pressJs('how is my strength', false)))) return note('coach: no starter question to hand over')
+        for (let i = 0; i < 40 && (parked.length < 1 || asked.length < 4); i++) await sleep(100)
+        await sleep(300)
+        if (parked.length !== 1) note(`coach: a question was parked with the backend ${parked.length} times, not once`)
+        if (JSON.stringify(parked).includes('"shots"') && JSON.stringify(parked[0]?.request ?? {}).includes('shots"')) note('coach: the key was parked with the question')
+        // The lifts are not looked for: this backend answers the app's sync with nothing.
+        if (!parked[0]?.data?.calories?.length) note(`coach: the logs were not parked with the question (${JSON.stringify(Object.fromEntries(Object.entries(parked[0]?.data ?? {}).map(([k, v]) => [k, v.length])))})`)
+        await away(true)
+        await sleep(2500)
+        if (gone.length !== 1 || gone[0].key !== 'shots' || gone[0].id !== parked[0]?.id) note(`coach: putting the app away told the backend to go ${gone.length} times, or not with the parked question`)
+        await away(false)
+        await sleep(4000)
+        await take('coach/answer-while-away')
+        if (!(await awayAnswered())) note('coach: the answer the backend finished is not in the thread, or its lookup is not noted')
+        if (asked.length !== 4) note(`coach: a question handed to the backend was asked from the phone ${asked.length - 3} times, not once`)
+
+        // The same, and the page thrown out while it was away.
+        await page.eval(`(localStorage.setItem('wt:coachChats', '[]'), true)`)
+        if (!(await openCoach())) return note('coach: no coach tab to hand over from a second time')
+        if (!(await page.eval(pressJs('how is my strength', false)))) return note('coach: no starter question the second time')
+        for (let i = 0; i < 40 && (parked.length < 2 || asked.length < 5); i++) await sleep(100)
+        await sleep(300)
+        await away(true)
+        await sleep(600)
+        if (!(await openCoach())) return note('coach: no coach tab after the page was thrown out')
+        await sleep(5000)
+        await take('coach/answer-while-away-reload')
+        if (!(await awayAnswered())) note('coach: an answer the backend finished was not collected after the page was thrown out')
+        if (gone.length !== 2) note(`coach: the backend was told to go ${gone.length} times over two questions`)
+        if (asked.length !== 5) note(`coach: a question the backend had finished was asked again from the phone (${asked.length - 4} requests)`)
       } finally {
         slow.close()
       }

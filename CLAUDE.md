@@ -707,12 +707,29 @@ app or going to the workout home screen".
   asked and then left for another tab goes on being answered, and the answer
   is in the thread on coming back. Nothing about an answer in flight is
   component state.
+- **Put the phone away and the backend finishes the answer** (same day: "kick
+  off a prompt then close my phone or go do other things and come back to an
+  answer"). A browser cannot keep a request alive in a page the phone has
+  frozen or thrown out, so each question is parked with the backend as it is
+  asked, with every log `get_data` could want (`lib/coachRelay`,
+  `coachDataPack`). Parking spends nothing. When the page goes hidden with the
+  answer still coming, the app says go, hands over the key for that one run and
+  drops its own request; the backend asks the model, answers the lookups
+  itself and keeps the answer, which the app collects when it is next on
+  screen (`handOff` and `collect` in `ChatTab.tsx`; BACKEND.md "The coach,
+  while the phone is away"). The key is never stored there, and the routes are
+  the owner's alone: opening this to other people means their keys pass
+  through Chase's backend, which is his call.
+- **The backend answers a lookup in the app's own words.** `coachDataAnswer`
+  in `SimpleBackend.gs` and `coachDataFromLines` in `lib/coachData` are one
+  answer in two places, held together by `scripts/coachRelayBackend.test.mjs`.
+  Change one and the test fails until the other follows.
 - **A question is marked as owed an answer until one is on screen**
-  (`lib/coachAsking`). A browser cannot keep a request alive in a page the
-  phone has frozen or thrown out, so the answer is asked for again instead:
-  when the app is back on screen if the request died or went silent, and the
-  next time the coach is opened if the page itself was lost. A thread still
-  owed its answer does not lapse, for a day.
+  (`lib/coachAsking`). When the backend has no answer to give (it was never
+  reached, the run failed, or the model wanted to propose or file something,
+  which needs the app), the answer is asked for again from the phone: when
+  the app is back on screen, or the next time the coach is opened if the page
+  itself was lost. A thread still owed its answer does not lapse, for a day.
 - **Asking again never does anything twice** (`coachThread.resumePoint`). It
   happens only when all that came of the first try was reading: lookups and
   the start of an answer. A thread that had filed or proposed something says
@@ -724,9 +741,10 @@ app or going to the workout home screen".
   of a profile, and the owner's prompt skipped the block that said it;
   `heightIn` is now a required field of `buildSystemPrompt`.
 - `npm run shots -- coach answer` asks a coach that takes three seconds,
-  leaves for Today, and then reloads mid-answer; it notes an answer that is
-  not there, a question asked the wrong number of times, and a prompt with no
-  height in it.
+  leaves for Today, reloads mid-answer, and then puts the app away with a
+  stand-in backend listening, once with the page kept and once with it thrown
+  out. It notes an answer that is not there, a question asked the wrong number
+  of times, a key parked with a question, and a prompt with no height in it.
 
 ## The coach's past chats
 

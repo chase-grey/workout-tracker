@@ -5,7 +5,7 @@
  * its own at ?route=version; when that is lower, the app shows a banner and
  * the deploy workflow fails (see BACKEND.md "Versioning").
  */
-export const REQUIRED_BACKEND_VERSION = 19
+export const REQUIRED_BACKEND_VERSION = 20
 
 /** sha256 of SimpleBackend.gs at that version, so a change without a bump fails the tests. */
-export const BACKEND_FINGERPRINT = 'a152b439be531baa735bcd63a588fe61279f1ddb7e5d45a74f3b2d3d7e60ba12'
+export const BACKEND_FINGERPRINT = 'b92f85286324bf02eac7d0577af2bff3de4b3f2354017d83e5ed3a289e3be0a4'

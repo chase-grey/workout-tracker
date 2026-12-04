@@ -5,9 +5,10 @@ import { buildSystemPrompt, reportToggleLabel, type CoachSkills } from '../../li
 import { loadCoachSwitches, saveCoachSwitches } from '../../lib/coachSwitches'
 import { keepChat, loadChats } from '../../lib/coachChats'
 import { resumePoint, threadLapsed, threadToResume, turnsToSend } from '../../lib/coachThread'
-import { askingId, clearAsking, markAsking } from '../../lib/coachAsking'
+import { askingId, askingRun, clearAsking, markAsking, type RelayedRun } from '../../lib/coachAsking'
+import { readNote, relayPending, relayRequest, relayTurns } from '../../lib/coachRelay'
 import { followEnd } from '../../lib/stickToEnd'
-import { coachData, coachDataKinds, type CoachDataKind } from '../../lib/coachData'
+import { coachData, coachDataKinds, coachDataPack, type CoachDataKind } from '../../lib/coachData'
 import { v4 as uuid } from 'uuid'
 import { PastChats } from './PastChats'
 import { coachFeedbackMessage } from '../../lib/coachFeedback'
@@ -162,7 +163,47 @@ const setLoading = (on: boolean) => {
 // The answer on its way: whether the app was put away during it, whether the
 // page itself is being left, how far it has got, and the handle that gives its
 // request up.
-const run = { hid: false, gone: false, progress: 0, abort: null as AbortController | null }
+const run = {
+  hid: false,
+  gone: false,
+  progress: 0,
+  abort: null as AbortController | null,
+  // The question as it is held with the backend, in case the phone is put
+  // away before the answer (lib/coachRelay): whether it got there, the key it
+  // would run on, and when it was told to go.
+  relay: null as { id: string; key: string; parked: boolean; sentAt: number | null } | null,
+}
+/**
+ * The phone has put the app away with an answer still coming: tell the
+ * backend to finish it, and give up the request this page was making, which
+ * the phone is about to freeze. Only once the question is known to be parked,
+ * and only while nothing but reading has come of it, since the backend starts
+ * again from the question.
+ */
+const handOff = () => {
+  const relay = run.relay
+  if (!relay || !relay.parked || relay.sentAt != null || !view.loading) return
+  if (!document.hidden && !run.gone) return
+  if (!session.chatId || !resumePoint(session.turns)) return
+  relay.sentAt = Date.now()
+  markAsking(session.chatId, relay.sentAt, undefined, { id: relay.id, at: relay.sentAt })
+  api.coachGo(relay.id, relay.key)
+  run.hid = true
+  run.abort?.abort()
+}
+/** Wait for the backend's answer to a run it was handed; null when it has none to give. */
+const collect = async (handed: RelayedRun): Promise<Turn[] | null> => {
+  for (;;) {
+    try {
+      const result = await api.coachResult(handed.id)
+      if (!relayPending(result.status, handed.at)) return relayTurns(result)
+    } catch {
+      // No signal just now. It is asked again until the wait runs out.
+      if (Date.now() - handed.at > 8 * 60 * 1000) return null
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+  }
+}
 const setPending = (text: string) => {
   run.progress++
   if (text !== view.pending) setView({ pending: text })
@@ -179,6 +220,7 @@ if (typeof document !== 'undefined') {
     if (!view.loading) return
     if (document.hidden) {
       run.hid = true
+      handOff()
       return
     }
     const seen = run.progress
@@ -197,6 +239,7 @@ if (typeof window !== 'undefined') {
   const leaving = () => {
     run.gone = true
     if (view.loading) run.hid = true
+    handOff()
   }
   // Firefox drops the requests before it says the page is hidden, so the
   // first word that the page is going is taken too.
@@ -852,15 +895,27 @@ export function ChatTab({
    * for again when the app is back, as long as asking again repeats nothing
    * (`resumePoint`).
    */
-  const ask = async (base: Turn[], attempt = 0): Promise<void> => {
+  const ask = async (base: Turn[], attempt = 0, handed?: RelayedRun): Promise<void> => {
     const priorTurns = base.slice(0, -1)
     const text = base[base.length - 1].content
     setTurns(base)
     setPending('')
     setLoading(true)
+    // The backend was told to finish this one before the page was lost: its
+    // answer is collected rather than asked for again.
+    if (handed) {
+      if (session.chatId) markAsking(session.chatId, handed.at, undefined, handed)
+      const added = await collect(handed)
+      if (!added) return ask(base, attempt)
+      setTurns([...base, ...added])
+      setLoading(false)
+      clearAsking()
+      return
+    }
     // Marked until the answer is on screen, so a page thrown out before then
     // knows to ask again when it next loads.
     if (session.chatId) markAsking(session.chatId)
+    run.relay = null
     run.hid = document.hidden
     run.abort = new AbortController()
     const signal = run.abort.signal
@@ -902,6 +957,37 @@ export function ChatTab({
       getDataTool(coachDataKinds(settings.profile)),
       ...(skills.issues ? [owner ? REPORT_ISSUE_TOOL : SEND_FEEDBACK_TOOL] : []),
     ]
+
+    // Held with the backend from the start, so that a phone put away a moment
+    // from now has something to say go to. Nothing is spent unless it is.
+    // The owner's only: nobody else's key goes anywhere but its own service.
+    const parked = owner && api.isConfigured() ? relayRequest(settings, messages, tools) : null
+    if (parked) {
+      const relay = { id: uuid(), key: settings.openAiKey.trim(), parked: false, sentAt: null }
+      run.relay = relay
+      api
+        .coachPark({
+          id: relay.id,
+          ...parked,
+          data: coachDataPack(settings.profile, {
+            workouts,
+            bodyWeights,
+            measurements,
+            calorieEntries,
+            flexEntries,
+            cardioEntries,
+            durations,
+            streakHistory,
+            lockedGoals: settings.lockedGoals,
+          }),
+        })
+        .then(() => {
+          relay.parked = true
+          // Put away while it was still being parked.
+          if (run.relay === relay) handOff()
+        })
+        .catch(() => {})
+    }
 
     let workingPlan = plan
     let workingFlex = flexPlans
@@ -1042,9 +1128,7 @@ export function ChatTab({
                 lockedGoals: settings.lockedGoals,
               })
               // Said in the thread, so an answer's numbers can be seen to have been read.
-              const what = String(parsed.kind).replace(/_/g, ' ')
-              const span = parsed.from || parsed.to ? `, ${parsed.from ?? 'the start'} to ${parsed.to ?? 'today'}` : ''
-              newTurns.push({ role: 'system', content: `read your ${what}${span}` })
+              newTurns.push({ role: 'system', content: readNote(parsed) })
             } else if (call.name === 'report_issue' || call.name === 'send_feedback') {
               const parsed = JSON.parse(call.arguments) as {
                 title: string
@@ -1094,6 +1178,18 @@ export function ChatTab({
       // the page is told it is leaving. Nothing after this runs in a page
       // that has gone.
       await new Promise((resolve) => setTimeout(resolve, 250))
+      // Handed to the backend as the phone was put away: its answer is waiting,
+      // or on its way, when the app is back.
+      const relay = run.relay
+      if (relay?.sentAt != null) {
+        await backOnScreen()
+        const added = await collect({ id: relay.id, at: relay.sentAt })
+        if (added) {
+          setTurns([...base, ...added])
+          return
+        }
+        if (attempt < RETRIES) return await ask(base, attempt + 1)
+      }
       // The phone put the app away and the request died with it: that is not
       // an error to show, it is an answer still owed.
       if (run.hid && attempt < RETRIES && resumePoint([...base, ...newTurns])) {
@@ -1119,7 +1215,7 @@ export function ChatTab({
   useEffect(() => {
     if (!hasKey || view.loading || !waitingOnAnswer()) return
     const from = resumePoint(session.turns)
-    if (from) void askRef.current(from)
+    if (from) void askRef.current(from, 0, askingRun() ?? undefined)
     else {
       // Cut off after it had filed or proposed something: asking again would
       // do that twice, so the thread says where it stands instead.

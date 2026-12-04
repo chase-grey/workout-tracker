@@ -158,16 +158,43 @@ export function coachData(
 ): string {
   const spec = (COACH_DATA as Record<string, DataSpec>)[kind]
   if (!spec) return `no such data: ${kind}. The kinds are ${COACH_DATA_KINDS.join(', ')}.`
+  return coachDataFromLines(kind, range, coachDataLines(kind as CoachDataKind, logs), maxChars)
+}
+
+/** One row of a log as it is handed to the coach: its date, and the whole row on a line. */
+export type DataLine = { date: string; line: string }
+
+/** Every row of one log, written out. */
+export function coachDataLines(kind: CoachDataKind, logs: CoachLogs): DataLine[] {
+  return (COACH_DATA[kind] as DataSpec).rows(logs).map((r) => ({ date: r.date, line: line(r) }))
+}
+
+/**
+ * Every log this person can be offered, written out: what the backend answers
+ * `get_data` from when it finishes an answer the phone was put away on
+ * (`coachDataAnswer` in SimpleBackend.gs, which says the same words as
+ * `coachDataFromLines` below).
+ */
+export function coachDataPack(profile: Profile | null | undefined, logs: CoachLogs): Record<string, DataLine[]> {
+  return Object.fromEntries(coachDataKinds(profile).map((k) => [k, coachDataLines(k, logs)]))
+}
+
+/** The answer for one log between two dates, from its rows already written out. */
+export function coachDataFromLines(
+  kind: string,
+  range: { from?: string; to?: string },
+  all: DataLine[],
+  maxChars: number = DATA_MAX_CHARS,
+): string {
   const from = range.from && ISO_DATE.test(range.from) ? range.from : undefined
   const to = range.to && ISO_DATE.test(range.to) ? range.to : undefined
-  const rows = spec
-    .rows(logs)
+  const rows = all
     .filter((r) => (!from || r.date >= from) && (!to || r.date <= to))
     .sort((a, b) => a.date.localeCompare(b.date))
   const span = from || to ? ` from ${from ?? 'the start'} to ${to ?? 'today'}` : ''
   if (rows.length === 0) return `${kind}${span}: nothing logged.`
 
-  const lines = rows.map(line)
+  const lines = rows.map((r) => r.line)
   let kept = lines.length
   let chars = 0
   while (kept > 0 && chars + lines[kept - 1].length + 1 <= maxChars) {

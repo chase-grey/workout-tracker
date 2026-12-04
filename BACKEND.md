@@ -141,6 +141,9 @@ the backend separately using the deployment instructions above.
 | POST | `?route=report_issue` | `{ secret, title, body, area, context }` | `{ number, url }` |
 | GET | `?route=issue_thread&secret=…&number=N` | — | `{ number, title, state, labels, comments }` |
 | POST | `?route=answer_issue` | `{ secret, number, answer }` | `{ answered }` |
+| POST | `?route=coach_park` | `{ id, wire, url, request, data }` + `user` (the owner's) | `{ saved }` (see The coach, while the phone is away) |
+| POST | `?route=coach_go` | `{ id, key }` + `user` (the owner's) | `{ saved, status }`, once the run is over |
+| GET | `?route=coach_result&id=…` | `user` (the owner's) | `{ status, text?, reads?, message? }` |
 | POST | `?route=gcal_status` | — | `{ saved, available, connected }` (see Google Calendar sync) |
 | POST | `?route=gcal_connect` | `{ returnUrl }` | `{ saved, url }`: Google's consent page for this account |
 | POST | `?route=gcal_state` | `{ from, to }` | `{ saved, connected, events: [{id, pillar, date, title}], base }` |
@@ -283,6 +286,30 @@ true}` — the one route here that deliberately stores nothing rather than throw
 
 The API URL and the OpenAI/chat keys are **not** synced. This route is unauthenticated and the
 `/exec` URL is public (see below), so a key stored here would be a key published.
+
+### The coach, while the phone is away
+
+A phone freezes a page it has put away and then throws it out, and a request to a model dies with
+it. So the backend can finish an answer (Chase, 2026-12-04: "kick off a prompt then close my phone
+... and come back to an answer"):
+
+- **`coach_park`** holds a question as it is asked: the request exactly as the model would be sent
+  it (`wire` is `anthropic` or `openai`, `url` must be https) and `data`, every log the coach's
+  `get_data` may ask for, each row already written out as `{ date, line }`. It is kept in the script
+  cache for half an hour and nothing is spent. It carries no key.
+- **`coach_go`** runs a parked question with the `key` it is handed: it asks the model, answers
+  `get_data` from the parked logs (up to six turns), and keeps the outcome. The app sends it as the
+  page is being put away and does not wait; the script runs to the end whether or not anyone is
+  listening. A run in which the model calls any other tool stops as `needs_app`, since a proposal
+  needs someone to approve it.
+- **`coach_result`** answers `done` with `text` and the `reads` it made, `running`, `needs_app`,
+  `error` with a `message`, `parked` (held, never told to go) or `none`. The app asks when it is
+  back on screen, and asks the model itself on anything but `done`.
+
+**The key is used for the run and written nowhere**: not the cache, not the sheet, not a log. Results
+live in the account's `coach_runs` tab, the newest thirty or so. All three routes are the owner's
+alone, so nobody else's key ever comes through the backend. `scripts/coachRelayBackend.test.mjs`
+holds this, and holds `coachDataAnswer` to the same words as the app's `coachDataFromLines`.
 
 ### Issues
 

@@ -159,7 +159,10 @@ has a **coach** switch, and turning it on shows the tab and the key fields toget
 to power it:
 
 - **Deployed site, with the coach switched on:** pick a provider in Settings and enter
-  **your own key** for it (stored on-device, never synced, sent directly to that service),
+  **your own key** for it (stored on-device, never synced, sent directly to that service;
+  the one exception is the owner's, which rides along with a single question to the backend
+  when the phone is put away before its answer, so the backend can finish it, and is never
+  stored there: see BACKEND.md "The coach, while the phone is away"),
   with a model field beside it that takes any id the service knows. The presets are
   **OpenAI**, **Anthropic** (via the official SDK, straight from the browser) and
   **OpenRouter**; **other** takes the base URL of anything that speaks OpenAI's

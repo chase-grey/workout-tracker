@@ -112,7 +112,36 @@ export type SignedIn = { saved: number; token: string; name: string; owner: bool
 /** One account, as the owner sees it in Settings. */
 export type Person = { name: string; email: string; createdAt: string; lastSeen: string; owner: boolean }
 
+/** What became of a run the backend was asked to finish (see lib/coachRelay). */
+export type CoachRunResult = {
+  status: 'done' | 'running' | 'needs_app' | 'error' | 'parked' | 'none'
+  text?: string
+  reads?: { kind: string; from?: string; to?: string }[]
+  message?: string
+}
+
 export const api = {
+  /** Hold a question with the backend, in case the phone is put away before its answer. Spends nothing. */
+  coachPark: (run: { id: string; wire: string; url: string; request: unknown; data: unknown }) =>
+    post<{ saved: number }>('coach_park', run),
+  /**
+   * Tell the backend to finish a parked question, with the key for that one
+   * run. Sent as the page is being put away, so it asks to outlive the page
+   * (`keepalive`) and nobody waits on it: the answer is collected later.
+   */
+  coachGo: (id: string, key: string): void => {
+    const base = baseUrl()
+    if (!base) return
+    const url = new URL(base)
+    url.searchParams.set('route', 'coach_go')
+    void fetch(withAccount(url).toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ id, key }),
+      keepalive: true,
+    }).catch(() => {})
+  },
+  coachResult: (id: string) => get<CoachRunResult>('coach_result', { id }),
   /**
    * Google Calendar sync (see lib/calendarSync, SimpleBackend.gs "google
    * calendar sync"). The backend keeps the account's Google token and makes the

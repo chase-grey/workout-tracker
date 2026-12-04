@@ -25,9 +25,17 @@ const deviceStore = (): Store | undefined => {
   }
 }
 
-export function markAsking(chatId: string, now: number = Date.now(), store: Store | undefined = deviceStore()): void {
+/** A run the backend was told to finish (see lib/coachRelay), and when it was told. */
+export type RelayedRun = { id: string; at: number }
+
+export function markAsking(
+  chatId: string,
+  now: number = Date.now(),
+  store: Store | undefined = deviceStore(),
+  run?: RelayedRun,
+): void {
   try {
-    store?.setItem(KEY, JSON.stringify({ id: chatId, at: now }))
+    store?.setItem(KEY, JSON.stringify({ id: chatId, at: now, ...(run ? { run } : {}) }))
   } catch {
     // Storage full or blocked: the question is still answered while the page lives.
   }
@@ -38,6 +46,17 @@ export function clearAsking(store: Store | undefined = deviceStore()): void {
     store?.removeItem(KEY)
   } catch {
     // Nothing to wipe.
+  }
+}
+
+/** The run the backend is finishing for the chat still waiting, if the answer was handed to it. */
+export function askingRun(now: number = Date.now(), store: Store | undefined = deviceStore()): RelayedRun | null {
+  if (askingId(now, store) == null) return null
+  try {
+    const run = (JSON.parse(store?.getItem(KEY) ?? 'null') as { run?: Partial<RelayedRun> } | null)?.run
+    return run && typeof run.id === 'string' && typeof run.at === 'number' ? { id: run.id, at: run.at } : null
+  } catch {
+    return null
   }
 }
 

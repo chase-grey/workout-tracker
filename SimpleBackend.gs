@@ -180,7 +180,7 @@ const SIGNUP_HEADERS = ['user_id', 'created_at', 'state']
 // which ships the number it needs (src/config/backendVersion.ts) and shows a
 // banner when the deployed backend answers a lower one. A backend too old to
 // have the route counts as version 0. See BACKEND.md "Versioning".
-const BACKEND_VERSION = 19
+const BACKEND_VERSION = 20
 // Sentinel "exercise" key whose row stores the pooled average rest per interval,
 // in seconds. Retired: pooling full rests, circuit station changes and capped
 // transitions into one duration underestimates every long rest. Still written so
@@ -245,6 +245,8 @@ function doGet(e) {
         return json(getSaveErrors(e.parameter.limit))
       case 'issues':
         return json(listIssues(e.parameter.secret))
+      case 'coach_result':
+        return json(coachResult(e.parameter.id))
       case 'issue_thread':
         return json(getIssueThread(e.parameter.secret, e.parameter.number))
       default:
@@ -344,6 +346,12 @@ function doPost(e) {
         // Not under withLock: "Backend busy" is one of the failures this exists
         // to report, and queueing on the same lock would lose exactly that one.
         return json(appendSaveError(body))
+      // The coach, carried on with while the phone is away. No lock: the run
+      // waits minutes on the model, and would hold every write up behind it.
+      case 'coach_park':
+        return json(parkCoachRun(body))
+      case 'coach_go':
+        return json(goCoachRun(body))
       case 'report_issue':
         // Not under withLock: GitHub is the store of record, not a sheet, and two
         // reports racing just make two issues — no row to clobber.
@@ -1922,6 +1930,258 @@ function provesOwner(secret) {
     if (at > 0 && String(rows[at][U_TOKEN] || '') === s) return true
   }
   return s === chatSecret()
+}
+
+/* ------------------------------------------- the coach, while the phone is away */
+
+/**
+ * A phone cannot finish an answer it has been put away on: the browser freezes
+ * the page and then throws it out, and the request to the model goes with it
+ * (Chase, 2026-12-04: "kick off a prompt then close my phone ... and come back
+ * to an answer"). So the answer is finished here, where nothing is put away.
+ *
+ * The app parks each question as it asks it: the request exactly as it would
+ * send it to the model, and every log the coach may ask to read, already
+ * written out a row to a line. Parked, it is only held, for half an hour, and
+ * nothing is spent. If the phone is put away before the answer has come, the
+ * app says go and hands over its key for that one run: the model is asked from
+ * here, its lookups are answered from the parked logs, and the answer is kept
+ * for the app to collect when it is opened again.
+ *
+ * The key is used for the run and never written anywhere: not to the cache,
+ * not to the sheet, not to a log. A run that needs the app (a change to
+ * propose, a report to file) stops and says so, and the app asks again itself.
+ * Owner only: nobody else's key comes through here.
+ */
+const COACH_RUN_HEADERS = ['id', 'at', 'status', 'result']
+const COACH_RUN_KEEP = 30
+const COACH_PARK_SECONDS = 1800
+// A cache value holds 100 KB, and a character can be three bytes of it.
+const COACH_CHUNK = 30000
+const COACH_MAX_TURNS = 6
+// The most one lookup carries: DATA_MAX_CHARS in the app's lib/coachData.
+const COACH_DATA_MAX_CHARS = 40000
+const COACH_RESULT_MAX = 45000
+
+function coachOwnerOnly() {
+  if (!ACCOUNT || !ACCOUNT.owner) throw new Error('Owner only')
+}
+
+function coachRunId(value) {
+  const id = String(value || '')
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) throw new Error('Bad coach run id')
+  return id
+}
+
+function coachCacheKey(id, part) {
+  return 'coach_' + id + '_' + part
+}
+
+function parkCoachRun(body) {
+  coachOwnerOnly()
+  const id = coachRunId(body && body.id)
+  if (body.wire !== 'anthropic' && body.wire !== 'openai') throw new Error('Bad coach wire')
+  if (!/^https:\/\//.test(String(body.url || ''))) throw new Error('Bad coach url')
+  if (!body.request || !Array.isArray(body.request.messages)) throw new Error('No coach request')
+  const text = JSON.stringify({ wire: body.wire, url: String(body.url), request: body.request, data: body.data || {} })
+  const cache = CacheService.getScriptCache()
+  const parts = Math.ceil(text.length / COACH_CHUNK)
+  for (let i = 0; i < parts; i++) {
+    cache.put(coachCacheKey(id, i), text.substr(i * COACH_CHUNK, COACH_CHUNK), COACH_PARK_SECONDS)
+  }
+  cache.put(coachCacheKey(id, 'n'), String(parts), COACH_PARK_SECONDS)
+  return { saved: 1 }
+}
+
+function parkedCoachRun(id) {
+  const cache = CacheService.getScriptCache()
+  const parts = Number(cache.get(coachCacheKey(id, 'n')))
+  if (!parts) return null
+  let text = ''
+  for (let i = 0; i < parts; i++) {
+    const piece = cache.get(coachCacheKey(id, i))
+    if (piece == null) return null
+    text += piece
+  }
+  return JSON.parse(text)
+}
+
+function dropParkedCoachRun(id) {
+  const cache = CacheService.getScriptCache()
+  const parts = Number(cache.get(coachCacheKey(id, 'n'))) || 0
+  for (let i = 0; i < parts; i++) cache.remove(coachCacheKey(id, i))
+  cache.remove(coachCacheKey(id, 'n'))
+}
+
+/** Write a run's state, over its own row if it has one. The oldest runs leave as new ones come. */
+function setCoachRun(id, status, result) {
+  const sh = sheet('coach_runs', COACH_RUN_HEADERS)
+  const rows = sh.getDataRange().getValues()
+  const row = [id, new Date().toISOString(), status, JSON.stringify(result || {})]
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][0]) === id) {
+      writeRows(sh, i + 1, 1, [row])
+      return
+    }
+  }
+  addRow(sh, row)
+  const extra = sh.getLastRow() - 1 - COACH_RUN_KEEP
+  if (extra >= 10) sh.deleteRows(2, extra)
+}
+
+/**
+ * What became of a run: `done` with the answer and what was read for it,
+ * `running`, `needs_app`, `error`, `parked` (held, never told to go) or `none`.
+ */
+function coachResult(idValue) {
+  coachOwnerOnly()
+  const id = coachRunId(idValue)
+  const rows = sheet('coach_runs', COACH_RUN_HEADERS).getDataRange().getValues()
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][0]) !== id) continue
+    let result = {}
+    try {
+      result = JSON.parse(String(rows[i][3] || '{}'))
+    } catch (err) {
+      result = {}
+    }
+    result.status = String(rows[i][2])
+    result.at = rows[i][1] instanceof Date ? rows[i][1].toISOString() : String(rows[i][1])
+    return result
+  }
+  return { status: CacheService.getScriptCache().get(coachCacheKey(id, 'n')) ? 'parked' : 'none' }
+}
+
+function goCoachRun(body) {
+  coachOwnerOnly()
+  const id = coachRunId(body && body.id)
+  const key = String((body && body.key) || '')
+  if (!key) throw new Error('No coach key')
+  const job = parkedCoachRun(id)
+  if (!job) throw new Error('No such coach run')
+  setCoachRun(id, 'running', {})
+  let out
+  try {
+    out = runCoach(job, key)
+  } catch (err) {
+    out = { status: 'error', message: String(err && err.message ? err.message : err).slice(0, 500) }
+  }
+  setCoachRun(id, out.status, out)
+  dropParkedCoachRun(id)
+  return { saved: 1, status: out.status }
+}
+
+/** One reply from the model, in either wire: its words, the tools it called, and the message to send back. */
+function coachStep(wire, reply) {
+  if (wire === 'anthropic') {
+    const blocks = Array.isArray(reply.content) ? reply.content : []
+    return {
+      text: blocks.filter(function (b) { return b.type === 'text' }).map(function (b) { return b.text }).join(''),
+      calls: blocks
+        .filter(function (b) { return b.type === 'tool_use' })
+        .map(function (b) { return { id: b.id, name: b.name, args: b.input || {} } }),
+      // Sent back whole and unchanged: thinking blocks are only valid that way.
+      message: { role: 'assistant', content: blocks },
+    }
+  }
+  const msg = (reply.choices && reply.choices[0] && reply.choices[0].message) || {}
+  return {
+    text: typeof msg.content === 'string' ? msg.content : '',
+    calls: (msg.tool_calls || []).map(function (c) {
+      let args = {}
+      try {
+        args = JSON.parse((c.function && c.function.arguments) || '{}') || {}
+      } catch (err) {
+        args = {}
+      }
+      return { id: c.id, name: c.function && c.function.name, args: args }
+    }),
+    message: { role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls },
+  }
+}
+
+function runCoach(job, key) {
+  const anthropic = job.wire === 'anthropic'
+  const headers = anthropic
+    ? { 'x-api-key': key, 'anthropic-version': '2026-10-21' }
+    : { Authorization: 'Bearer ' + key }
+  const request = job.request
+  const reads = []
+  let said = ''
+  for (let turn = 0; turn < COACH_MAX_TURNS; turn++) {
+    const res = UrlFetchApp.fetch(job.url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: headers,
+      payload: JSON.stringify(request),
+      muteHttpExceptions: true,
+    })
+    const code = res.getResponseCode()
+    if (code < 200 || code >= 300) return { status: 'error', message: 'the model answered ' + code }
+    const step = coachStep(job.wire, JSON.parse(res.getContentText()))
+    if (step.text) said += (said ? '\n\n' : '') + step.text
+    if (step.calls.length === 0) {
+      return said
+        ? { status: 'done', text: said.slice(0, COACH_RESULT_MAX - 5000), reads: reads }
+        : { status: 'error', message: 'the model said nothing' }
+    }
+    // Anything but a lookup is the app's to do: it proposes and files, and
+    // somebody has to be there to approve.
+    if (step.calls.some(function (c) { return c.name !== 'get_data' })) return { status: 'needs_app' }
+    request.messages.push(step.message)
+    const answers = step.calls.map(function (c) {
+      reads.push({ kind: String(c.args.kind || ''), from: c.args.from || '', to: c.args.to || '' })
+      return coachDataAnswer(job.data, c.args)
+    })
+    if (anthropic) {
+      request.messages.push({
+        role: 'user',
+        content: step.calls.map(function (c, i) {
+          return { type: 'tool_result', tool_use_id: c.id, content: answers[i] }
+        }),
+      })
+    } else {
+      step.calls.forEach(function (c, i) {
+        request.messages.push({ role: 'tool', tool_call_id: c.id, content: answers[i] })
+      })
+    }
+  }
+  return { status: 'error', message: 'the model kept looking things up' }
+}
+
+/**
+ * What `get_data` answers with, from the parked logs. The same words, the same
+ * cut, as `coachDataFromLines` in the app's lib/coachData, which parks each
+ * log as `[{ date, line }]`; scripts/coachRelayBackend.test.mjs holds the two
+ * to one answer.
+ */
+function coachDataAnswer(data, args) {
+  const kind = String((args && args.kind) || '')
+  const kinds = Object.keys(data || {})
+  if (!Object.prototype.hasOwnProperty.call(data || {}, kind)) {
+    return 'no such data: ' + kind + '. The kinds are ' + kinds.join(', ') + '.'
+  }
+  const iso = /^\d{4}-\d{2}-\d{2}$/
+  const from = args.from && iso.test(args.from) ? args.from : undefined
+  const to = args.to && iso.test(args.to) ? args.to : undefined
+  const rows = data[kind]
+    .filter(function (r) { return (!from || r.date >= from) && (!to || r.date <= to) })
+    .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0 })
+  const span = from || to ? ' from ' + (from || 'the start') + ' to ' + (to || 'today') : ''
+  if (rows.length === 0) return kind + span + ': nothing logged.'
+  let kept = rows.length
+  let chars = 0
+  while (kept > 0 && chars + rows[kept - 1].line.length + 1 <= COACH_DATA_MAX_CHARS) {
+    chars += rows[kept - 1].line.length + 1
+    kept--
+  }
+  const first = Math.min(kept, rows.length - 1)
+  const out = [kind + span + ', ' + rows.length + ' rows, oldest first:']
+  if (first > 0) {
+    out.push('(' + first + ' older rows left out to keep this short; ask again with to=' + rows[first - 1].date + ' for them)')
+  }
+  for (let i = first; i < rows.length; i++) out.push(rows[i].line)
+  return out.join('\n')
 }
 
 /* --------------------------------------------------------- issue reporting */
