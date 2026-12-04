@@ -23,6 +23,29 @@ export function threadLapsed(lastAt: number | null, now: number = Date.now()): b
 
 type ThreadTurn = { role: 'user' | 'assistant' | 'system'; content: string; error?: boolean }
 
+/** How the app's note of a lookup starts ("read your calories"). A lookup changes nothing. */
+export const READ_NOTE = 'read your '
+
+/**
+ * Where a thread whose answer was cut off is picked up from: the thread up to
+ * and including the question, to be asked again. Null when it can't be.
+ *
+ * Asking again does everything the first try did, so it is only done when
+ * that is nothing but reading: words the coach had begun and the app's notes
+ * of what it looked up. A report already filed or a change already proposed
+ * would be filed or proposed twice, and an answer that ended in an error has
+ * already said so.
+ */
+export function resumePoint<T extends ThreadTurn & { proposal?: unknown }>(turns: T[]): T[] | null {
+  let asked = turns.length - 1
+  while (asked >= 0 && turns[asked].role !== 'user') asked--
+  if (asked < 0) return null
+  const redoable = turns
+    .slice(asked + 1)
+    .every((t) => !t.error && !t.proposal && (t.role === 'assistant' || t.content.startsWith(READ_NOTE)))
+  return redoable ? turns.slice(0, asked + 1) : null
+}
+
 /**
  * The earlier turns to send with a new message: what was said, newest back to
  * the budget, starting on something the user said.
@@ -62,15 +85,21 @@ const STATUS_WORDS: Record<string, string> = {
  * kept chat, if it has not lapsed. A proposal comes back as a note of what it
  * was and how it was answered, since the plan it would have saved was never
  * kept and nothing in a restored thread can be approved.
+ *
+ * A thread still waiting on its answer (`waitingId`, see lib/coachAsking) has
+ * not lapsed however long the app was away: it is not over until it is
+ * answered.
  */
 export function threadToResume<C extends KeptLike>(
   chats: C[],
   now: number = Date.now(),
+  waitingId: string | null = null,
 ): { id: string; lastAt: number; turns: ThreadTurn[] } | null {
   const newest = chats.reduce<C | null>((a, c) => (a == null || c.updatedAt > a.updatedAt ? c : a), null)
   if (!newest) return null
   const lastAt = Date.parse(newest.updatedAt)
-  if (!Number.isFinite(lastAt) || lastAt > now || threadLapsed(lastAt, now)) return null
+  if (!Number.isFinite(lastAt) || lastAt > now) return null
+  if (newest.id !== waitingId && threadLapsed(lastAt, now)) return null
   return {
     id: newest.id,
     lastAt,

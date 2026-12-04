@@ -35,6 +35,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'vite'
 import { findBrowser, launch } from './shots-browsers.mjs'
 
@@ -677,6 +678,82 @@ const APP_FLOWS = [
         const left = await page.eval(`document.querySelectorAll('[role="dialog"] .divide-y > button').length`)
         if (left !== 49) note(`coach: removing a chat left ${left} in the list, not 49`)
       } else note('coach: no "remove" on a past chat')
+    },
+  },
+  {
+    // An answer belongs to the app, not to the coach tab (Chase, 2026-12-04).
+    // A coach that takes three seconds to answer is stood up here; the question
+    // is asked and the tab left for Today, and then asked and the page thrown
+    // away under it. Both times the answer has to be in the thread when the
+    // coach is opened again. The prompt it was sent is read for the height.
+    family: 'coach',
+    ids: ['coach/answer-after-leaving', 'coach/answer-after-reload'],
+    async run({ page, take, note, base }) {
+      const ANSWER = 'Your bench is up five pounds on last month.'
+      const asked = []
+      const slow = createHttpServer((req, res) => {
+        const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' }
+        if (req.method !== 'POST') return res.writeHead(204, cors).end()
+        let body = ''
+        req.on('data', (c) => (body += c))
+        req.on('end', () => {
+          asked.push(JSON.parse(body))
+          setTimeout(() => {
+            res.writeHead(200, { ...cors, 'Content-Type': 'text/event-stream' })
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: ANSWER } }] })}\n\n`)
+            res.end('data: [DONE]\n\n')
+          }, 3000)
+        })
+      })
+      await new Promise((resolve) => slow.listen(0, '127.0.0.1', resolve))
+      const answered = () => page.eval(`document.querySelector('main')?.textContent.includes(${JSON.stringify(ANSWER)}) ?? false`)
+      const openCoach = async () => {
+        await page.goto(`${base}/`)
+        await sleep(2500)
+        if (!(await page.eval(pressJs('coach', false)))) return false
+        await sleep(800)
+        return true
+      }
+      try {
+        await page.eval(`(() => {
+          const s = JSON.parse(localStorage.getItem('wt.settings'))
+          localStorage.setItem('wt.settings', JSON.stringify({ ...s, heightIn: 70, coachEnabled: true, openAiKey: 'shots', aiProvider: 'custom', aiBaseUrl: 'http://127.0.0.1:${slow.address().port}/v1', openAiModel: 'none' }))
+          localStorage.setItem('wt:coachChats', '[]')
+          localStorage.removeItem('wt:coachAsking')
+          return true
+        })()`)
+        // Asked, and the tab left before the answer.
+        if (!(await openCoach())) return note('coach: no coach tab to ask on')
+        if (!(await page.eval(pressJs('how is my strength', false)))) return note('coach: no starter question to ask')
+        await sleep(600)
+        if (!(await page.eval(pressJs('today', false)))) return note('coach: no today tab to leave for')
+        await sleep(4500)
+        await page.eval(pressJs('coach', false))
+        await sleep(800)
+        await take('coach/answer-after-leaving')
+        if (!(await answered())) note('coach: an answer that arrived while another tab was open is not in the thread')
+        if (asked.length !== 1) note(`coach: leaving the tab asked the coach ${asked.length} times, not once`)
+        const system = String(asked[0]?.messages?.[0]?.content ?? '')
+        if (!system.includes(`5'10" tall`)) note('coach: the prompt does not say how tall the owner is')
+
+        // Asked, and the page thrown out before the answer.
+        await page.eval(`(localStorage.setItem('wt:coachChats', '[]'), true)`)
+        if (!(await openCoach())) return note('coach: no coach tab to ask on a second time')
+        if (!(await page.eval(pressJs('how is my strength', false)))) return note('coach: no starter question the second time')
+        await sleep(600)
+        if (!(await openCoach())) return note('coach: no coach tab after the reload')
+        if (await answered()) note('coach: the answer was on screen before it could have come')
+        await sleep(4500)
+        await take('coach/answer-after-reload')
+        if (!(await answered())) note('coach: a question the page was thrown out on was not asked again')
+        if (asked.length !== 3) note(`coach: a reload mid-answer asked the coach ${asked.length - 1} times, not twice`)
+        // Answered, so nothing is waiting: another load asks nothing.
+        if (!(await openCoach())) return note('coach: no coach tab after the answer')
+        await sleep(1500)
+        if (asked.length !== 3) note('coach: an answered question was asked again on the next load')
+      } finally {
+        slow.close()
+      }
     },
   },
   {

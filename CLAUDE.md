@@ -685,6 +685,37 @@ There is no switch for what the coach is given of the conversation
 - **Replies are Markdown, tables included** (`lib/markdown`), and a table
   wider than its bubble scrolls sideways inside it.
 
+## An answer belongs to the app, not to the coach tab
+
+Chase, 2026-12-04: "it didn't run if it's in the background like closing the
+app or going to the workout home screen".
+
+- **The thread and the answer on its way live outside the screen** (`view` in
+  `ChatTab.tsx`), and whichever coach tab is mounted reads them. A question
+  asked and then left for another tab goes on being answered, and the answer
+  is in the thread on coming back. Nothing about an answer in flight is
+  component state.
+- **A question is marked as owed an answer until one is on screen**
+  (`lib/coachAsking`). A browser cannot keep a request alive in a page the
+  phone has frozen or thrown out, so the answer is asked for again instead:
+  when the app is back on screen if the request died or went silent, and the
+  next time the coach is opened if the page itself was lost. A thread still
+  owed its answer does not lapse, for a day.
+- **Asking again never does anything twice** (`coachThread.resumePoint`). It
+  happens only when all that came of the first try was reading: lookups and
+  the start of an answer. A thread that had filed or proposed something says
+  the answer was cut off.
+- **A page on its way out writes no error and wipes no mark.** Firefox drops a
+  page's requests before it says the page is hidden, which is why the failure
+  waits a moment before it is believed.
+- **The owner is described to the coach too.** Height is a setting, not part
+  of a profile, and the owner's prompt skipped the block that said it;
+  `heightIn` is now a required field of `buildSystemPrompt`.
+- `npm run shots -- coach answer` asks a coach that takes three seconds,
+  leaves for Today, and then reloads mid-answer; it notes an answer that is
+  not there, a question asked the wrong number of times, and a prompt with no
+  height in it.
+
 ## The coach's past chats
 
 Chase, 2026-11-25, after a report the coach failed to file was gone with its

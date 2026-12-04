@@ -15,7 +15,7 @@ import { baseUrlFor, modelFor, providerOf } from '../lib/aiProvider'
 export async function coachTurn(
   settings: Settings,
   messages: RawMessage[],
-  opts: { tools?: Tool[]; onText?: (textSoFar: string) => void },
+  opts: { tools?: Tool[]; onText?: (textSoFar: string) => void; /** Gives the request up when aborted. */ signal?: AbortSignal },
 ): Promise<AssistantTurn> {
   const provider = providerOf(settings.aiProvider, settings.openAiKey)
   const model = modelFor(settings)

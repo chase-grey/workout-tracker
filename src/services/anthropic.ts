@@ -33,6 +33,8 @@ export async function anthropicCompleteRaw(
     tools?: Tool[]
     /** Called with the reply so far as it arrives. Its presence asks for a stream. */
     onText?: (textSoFar: string) => void
+    /** Gives the request up when aborted. */
+    signal?: AbortSignal
   },
 ): Promise<AssistantTurn> {
   const { default: Anthropic } = await loadChunk('anthropic')
@@ -59,14 +61,14 @@ export async function anthropicCompleteRaw(
       // can hold several with a tool call between them, so the running text
       // is kept here.
       let soFar = ''
-      const stream = client.beta.messages.stream(params)
+      const stream = client.beta.messages.stream(params, { signal: opts.signal })
       stream.on('text', (delta) => {
         soFar += delta
         onText(soFar)
       })
       return fromAnthropicReply(await stream.finalMessage())
     }
-    return fromAnthropicReply(await client.beta.messages.create(params))
+    return fromAnthropicReply(await client.beta.messages.create(params, { signal: opts.signal }))
   } catch (e) {
     if (e instanceof Anthropic.APIError) {
       throw new Error(`anthropic request failed: ${e.status ?? ''} ${e.message}`.replace(/\s+/g, ' '))

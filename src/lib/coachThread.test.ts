@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HISTORY_CHARS, THREAD_IDLE_MS, threadLapsed, threadToResume, turnsToSend } from './coachThread'
+import { HISTORY_CHARS, THREAD_IDLE_MS, resumePoint, threadLapsed, threadToResume, turnsToSend } from './coachThread'
 
 const now = Date.parse('2026-12-04T18:00:00Z')
 const user = (content: string) => ({ role: 'user' as const, content })
@@ -87,5 +87,52 @@ describe('threadToResume', () => {
   it('starts fresh once the newest chat has lapsed, or with none kept', () => {
     expect(threadToResume([chat('old', '2026-12-04T10:00:00Z')], now)).toBeNull()
     expect(threadToResume([], now)).toBeNull()
+  })
+})
+
+// Chase, 2026-12-04: a question asked just before the app was put away sat in
+// the thread unanswered. It is asked again when the app comes back, unless
+// asking again would do something twice.
+describe('resumePoint', () => {
+  const note = (content: string) => ({ role: 'system' as const, content })
+
+  it('asks a question again that nothing came back for', () => {
+    const thread = [user('how tall am i?'), coach('5 foot 10.'), user('and my weight?')]
+    expect(resumePoint(thread)).toEqual(thread)
+  })
+
+  it('starts over from the question when only lookups and half an answer came', () => {
+    const thread = [user('how were my calories?'), note('read your calories'), coach('Looking at the last')]
+    expect(resumePoint(thread)).toEqual([thread[0]])
+  })
+
+  it('leaves alone a thread that filed or proposed something', () => {
+    expect(resumePoint([user('file that'), note('filed #64 — set max weights')])).toBeNull()
+    expect(
+      resumePoint([
+        user('drop a set'),
+        { ...note('the coach wants to change your workout plan'), proposal: { changes: ['x'], status: 'pending' } },
+      ]),
+    ).toBeNull()
+    // A proposal brought back after a reload is a note of what it was.
+    expect(resumePoint([user('drop a set'), note('the coach wants to change your workout plan: x (not answered)')])).toBeNull()
+  })
+
+  it('leaves alone an answer that ended in an error, and a thread with no question', () => {
+    expect(resumePoint([user('hi'), { ...coach('openai request failed'), error: true }])).toBeNull()
+    expect(resumePoint([])).toBeNull()
+  })
+})
+
+describe('a thread waiting on its answer', () => {
+  const chat = { id: 'a', updatedAt: '2026-12-04T10:00:00Z', turns: [user('how tall am i?')] }
+
+  it('is carried on with however long the app was away', () => {
+    expect(threadToResume([chat], now)).toBeNull()
+    expect(threadToResume([chat], now, 'a')?.id).toBe('a')
+  })
+
+  it('does not hold open some other thread', () => {
+    expect(threadToResume([chat], now, 'b')).toBeNull()
   })
 })

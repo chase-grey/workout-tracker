@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { holdUpdates } from '../../lib/version'
 import { useData } from '../../store/DataContext'
 import { buildSystemPrompt, reportToggleLabel, type CoachSkills } from '../../lib/chatPrompt'
 import { loadCoachSwitches, saveCoachSwitches } from '../../lib/coachSwitches'
 import { keepChat, loadChats } from '../../lib/coachChats'
-import { threadLapsed, threadToResume, turnsToSend } from '../../lib/coachThread'
+import { resumePoint, threadLapsed, threadToResume, turnsToSend } from '../../lib/coachThread'
+import { askingId, clearAsking, markAsking } from '../../lib/coachAsking'
 import { followEnd } from '../../lib/stickToEnd'
 import { coachData, coachDataKinds, type CoachDataKind } from '../../lib/coachData'
 import { v4 as uuid } from 'uuid'
@@ -111,13 +112,115 @@ const session: { skills: CoachSkills; turns: Turn[]; chatId: string | null; last
   chatId: null,
   lastAt: null,
 }
-const resumed = threadToResume(loadChats())
+const resumed = threadToResume(loadChats(), Date.now(), askingId())
 if (resumed) {
   session.turns = resumed.turns
   session.chatId = resumed.id
   session.lastAt = resumed.lastAt
 }
 const keepSwitches = () => saveCoachSwitches(session.skills)
+
+// An answer belongs to the app, not to the coach tab being on screen (Chase,
+// 2026-12-04: "it didn't run if it's in the background"). The thread, whether
+// an answer is on its way and the words of it so far are held here, and
+// whichever ChatTab is mounted reads them: asked and then left for Today, the
+// answer goes on arriving and is there when the tab is come back to.
+type View = { turns: Turn[]; loading: boolean; pending: string }
+let view: View = { turns: session.turns, loading: false, pending: '' }
+const watchers = new Set<() => void>()
+const watch = (fn: () => void) => {
+  watchers.add(fn)
+  return () => void watchers.delete(fn)
+}
+const setView = (patch: Partial<View>) => {
+  view = { ...view, ...patch }
+  for (const fn of watchers) fn()
+}
+// Every change to the thread is kept as it happens, so what was asked is
+// still there if the answer never comes or the app is closed on it.
+const setTurns = (next: Turn[]) => {
+  session.turns = next
+  if (next.length > 0) {
+    session.lastAt = Date.now()
+    session.chatId ??= uuid()
+    keepChat(session.chatId, next)
+  }
+  setView({ turns: next })
+}
+// A reload would cut off an answer that is still arriving.
+let releaseUpdates: (() => void) | null = null
+const setLoading = (on: boolean) => {
+  if (on === view.loading) return
+  if (on) releaseUpdates = holdUpdates()
+  else {
+    releaseUpdates?.()
+    releaseUpdates = null
+  }
+  setView({ loading: on })
+}
+
+// The answer on its way: whether the app was put away during it, whether the
+// page itself is being left, how far it has got, and the handle that gives its
+// request up.
+const run = { hid: false, gone: false, progress: 0, abort: null as AbortController | null }
+const setPending = (text: string) => {
+  run.progress++
+  if (text !== view.pending) setView({ pending: text })
+}
+/** Back on screen with nothing arriving for this long, the request is taken as dead. */
+const STALL_MS = 45_000
+/** How many times an answer the phone cut off is asked for again. */
+const RETRIES = 2
+// A phone freezes a page it has put away and may drop its connections. The
+// request then fails, or comes back and never says another word. Either way
+// the answer is asked for again once the app is back on screen (see `ask`).
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (!view.loading) return
+    if (document.hidden) {
+      run.hid = true
+      return
+    }
+    const seen = run.progress
+    window.setTimeout(() => {
+      if (!view.loading || run.progress !== seen) return
+      run.hid = true
+      run.abort?.abort()
+    }, STALL_MS)
+  })
+}
+// A page being left (a reload, the app closed) drops its requests on the way
+// out, while its code is still running. What that failure must not do is
+// write an error into the thread and wipe the mark that the question is
+// still owed an answer: the next load reads both.
+if (typeof window !== 'undefined') {
+  const leaving = () => {
+    run.gone = true
+    if (view.loading) run.hid = true
+  }
+  // Firefox drops the requests before it says the page is hidden, so the
+  // first word that the page is going is taken too.
+  window.addEventListener('beforeunload', leaving)
+  window.addEventListener('pagehide', leaving)
+  window.addEventListener('pageshow', () => {
+    run.gone = false
+  })
+}
+/** Resolves once the page is back and on screen; never, in a page that is not coming back. */
+const backOnScreen = () =>
+  new Promise<void>((resolve) => {
+    const check = () => {
+      if (run.gone || document.hidden) return
+      window.removeEventListener('pageshow', check)
+      document.removeEventListener('visibilitychange', check)
+      resolve()
+    }
+    window.addEventListener('pageshow', check)
+    document.addEventListener('visibilitychange', check)
+    check()
+  })
+/** Whether the thread on screen is one whose answer never came. */
+const waitingOnAnswer = () => session.chatId != null && askingId() === session.chatId
 
 const UPDATE_PLAN_TOOL: Tool = {
   type: 'function',
@@ -535,35 +638,21 @@ export function ChatTab({
     flagDiscomfort,
   } = useData()
   // The thread comes back with the tab unless it has lapsed, so what's on
-  // screen is what the next message will be sent with.
-  const [turns, setTurnsState] = useState<Turn[]>(() => {
-    if (threadLapsed(session.lastAt)) {
-      session.turns = []
-      session.chatId = null
-      session.lastAt = null
-    }
-    return session.turns
+  // screen is what the next message will be sent with. One being answered, or
+  // still waiting to be, is not over.
+  useState(() => {
+    if (view.loading || waitingOnAnswer() || !threadLapsed(session.lastAt)) return
+    session.turns = []
+    session.chatId = null
+    session.lastAt = null
+    view = { ...view, turns: [] }
   })
-  // Every change to the thread is kept as it happens, so what was asked is
-  // still there if the answer never comes or the app is closed on it.
-  const setTurns = (next: Turn[]) => {
-    session.turns = next
-    if (next.length > 0) {
-      session.lastAt = Date.now()
-      session.chatId ??= uuid()
-      keepChat(session.chatId, next)
-    }
-    setTurnsState(next)
-  }
+  // The thread, and the answer on its way, are the app's (see `view`).
+  const { turns, loading, pending } = useSyncExternalStore(watch, () => view)
   const [showPast, setShowPast] = useState(false)
   // A reload would close the chat being read back.
   useEffect(() => (showPast ? holdUpdates() : undefined), [showPast])
   const [input, setInput] = useState('')
-  const [loading, setLoading] = useState(false)
-  // A reload would cut off an answer that is still arriving.
-  useEffect(() => (loading ? holdUpdates() : undefined), [loading])
-  // The reply as it streams in, before it becomes a turn.
-  const [pending, setPending] = useState('')
   // Which tool sets this conversation gets. The choice is the session's, not
   // this mount's.
   const [skills, setSkillsState] = useState(session.skills)
@@ -750,13 +839,31 @@ export function ChatTab({
     const priorTurns = threadLapsed(session.lastAt) ? [] : turns
     // A thread that starts over is a new past chat, not more of the last one.
     if (priorTurns.length === 0) session.chatId = null
-    const base: Turn[] = [...priorTurns, { role: 'user', content: text }]
     // Sending is asking to see the answer, wherever the thread was scrolled to.
     follow.current.stick = true
-    setTurns(base)
     setInput('')
+    return ask([...priorTurns, { role: 'user', content: text }])
+  }
+
+  /**
+   * Get the coach's answer to the question `base` ends on. It carries on
+   * whatever becomes of this screen: left for another tab it goes on arriving
+   * (see `view`), and cut off by the phone putting the app away it is asked
+   * for again when the app is back, as long as asking again repeats nothing
+   * (`resumePoint`).
+   */
+  const ask = async (base: Turn[], attempt = 0): Promise<void> => {
+    const priorTurns = base.slice(0, -1)
+    const text = base[base.length - 1].content
+    setTurns(base)
     setPending('')
     setLoading(true)
+    // Marked until the answer is on screen, so a page thrown out before then
+    // knows to ask again when it next loads.
+    if (session.chatId) markAsking(session.chatId)
+    run.hid = document.hidden
+    run.abort = new AbortController()
+    const signal = run.abort.signal
 
     // Build the raw message history (system context + visible turns + new user).
     const messages: RawMessage[] = [
@@ -805,7 +912,8 @@ export function ChatTab({
       // Tool loop: let the model call a tool, apply it, feed results back.
       // Room for a few lookups before the answer, on top of an edit and its reply.
       for (let i = 0; i < 6; i++) {
-        const turn = await coachTurn(settings, messages, { tools, onText: setPending })
+        const turn = await coachTurn(settings, messages, { tools, onText: setPending, signal })
+        run.progress++
         messages.push(turn.message)
 
         // Settle the streamed text into a turn, then clear the live buffer — the
@@ -982,13 +1090,43 @@ export function ChatTab({
         show()
       }
     } catch (e) {
+      // A request dropped by a page on its way out can fail a moment before
+      // the page is told it is leaving. Nothing after this runs in a page
+      // that has gone.
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      // The phone put the app away and the request died with it: that is not
+      // an error to show, it is an answer still owed.
+      if (run.hid && attempt < RETRIES && resumePoint([...base, ...newTurns])) {
+        await backOnScreen()
+        return await ask(base, attempt + 1)
+      }
       const msg = e instanceof Error ? e.message : 'something went wrong.'
       setTurns([...base, ...newTurns, { role: 'assistant', content: msg, error: true }])
     } finally {
-      setPending('')
-      setLoading(false)
+      // Once, when the first try and any after it are all done.
+      if (attempt === 0) {
+        setPending('')
+        setLoading(false)
+        clearAsking()
+      }
     }
   }
+
+  // A question whose answer never came, because the app was closed or thrown
+  // out on it, is asked again the next time the coach is opened.
+  const askRef = useRef(ask)
+  askRef.current = ask
+  useEffect(() => {
+    if (!hasKey || view.loading || !waitingOnAnswer()) return
+    const from = resumePoint(session.turns)
+    if (from) void askRef.current(from)
+    else {
+      // Cut off after it had filed or proposed something: asking again would
+      // do that twice, so the thread says where it stands instead.
+      clearAsking()
+      setTurns([...session.turns, { role: 'assistant', content: 'that answer was cut off.', error: true }])
+    }
+  }, [hasKey])
 
   // Without a key the coach is any chat AI you already have, by copy and paste.
   if (!hasKey) {

@@ -91,6 +91,8 @@ export async function chatCompleteRaw(
     onText?: (textSoFar: string) => void
     /** API root of an OpenAI-compatible service; OpenAI's own when unset. */
     baseUrl?: string
+    /** Gives the request up when aborted. */
+    signal?: AbortSignal
   },
 ): Promise<AssistantTurn> {
   const wantStream = typeof opts?.onText === 'function'
@@ -106,6 +108,7 @@ export async function chatCompleteRaw(
   const res = viaProxy
     ? await fetch('/api/chat', {
         method: 'POST',
+        signal: opts?.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages,
@@ -116,6 +119,7 @@ export async function chatCompleteRaw(
       })
     : await fetch(opts?.baseUrl ? chatCompletionsUrl(opts.baseUrl) : ENDPOINT, {
         method: 'POST',
+        signal: opts?.signal,
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: opts?.model ?? DEFAULT_MODEL,
