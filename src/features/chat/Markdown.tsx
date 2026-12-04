@@ -79,6 +79,36 @@ function renderBlock(block: MdBlock, key: number): ReactNode {
 
     case 'rule':
       return <hr key={key} className="border-border" />
+
+    case 'table':
+      // A table wider than the bubble scrolls sideways inside it, so a cell is
+      // never squeezed to a word a line and the bubble never outgrows the screen.
+      return (
+        <div key={key} className="-mx-1 overflow-x-auto">
+          <table className="w-full border-collapse text-left text-[0.8125rem] tabular-nums">
+            <thead>
+              <tr className="border-b border-border text-neutral-400">
+                {block.head.map((cell, c) => (
+                  <th key={c} className="px-1.5 py-1 font-medium" style={{ textAlign: block.align[c] ?? undefined }}>
+                    {cell.map(renderInline)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {block.rows.map((row, r) => (
+                <tr key={r} className="border-b border-border/50 last:border-0">
+                  {row.map((cell, c) => (
+                    <td key={c} className="px-1.5 py-1 align-top" style={{ textAlign: block.align[c] ?? undefined }}>
+                      {cell.map(renderInline)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )
   }
 }
 

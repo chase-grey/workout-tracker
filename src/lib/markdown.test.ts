@@ -189,6 +189,30 @@ describe('parseMarkdown', () => {
     expect(only('---')).toEqual({ type: 'rule' })
   })
 
+  it('reads a table, with its alignment', () => {
+    const table = only('| lift | last | target |\n|:--|--:|:-:|\n| bench | **185** | 190 |\n| squat | 225 |')
+    expect(table).toMatchObject({ type: 'table', align: ['left', 'right', 'center'] })
+    if (table.type !== 'table') throw new Error('not a table')
+    expect(table.head.map(inlineText)).toEqual(['lift', 'last', 'target'])
+    // Cells are inline Markdown, and a short row is padded to the header's width.
+    expect(table.rows.map((r) => r.map(inlineText))).toEqual([
+      ['bench', '185', '190'],
+      ['squat', '225', ''],
+    ])
+    expect(table.rows[0][1][0]).toMatchObject({ type: 'strong' })
+  })
+
+  it('reads a table written without outer pipes, straight after a sentence', () => {
+    const blocks = parseMarkdown('Here is the week:\nday | sets\n--- | ---\npush | 12\n\nThat is all.')
+    expect(blocks.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph'])
+  })
+
+  it('leaves a line with a pipe in it alone when no rule follows', () => {
+    expect(only('rest 60s | 90s on the last set').type).toBe('paragraph')
+    // A half-streamed table: the header has arrived and its rule has not.
+    expect(only('| lift | last |').type).toBe('paragraph')
+  })
+
   it('returns nothing for empty or blank text', () => {
     expect(parseMarkdown('')).toEqual([])
     expect(parseMarkdown('\n  \n')).toEqual([])

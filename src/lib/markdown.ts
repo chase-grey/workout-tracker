@@ -7,8 +7,8 @@
  * chat renders as real elements.
  *
  * It is deliberately a subset: paragraphs, headings, bullet and numbered lists
- * (nested), fenced code, block quotes, rules, and inline emphasis / code /
- * links. Anything it doesn't recognise stays literal text, which is the right
+ * (nested), fenced code, block quotes, rules, tables, and inline emphasis /
+ * code / links. Anything it doesn't recognise stays literal text, which is the right
  * failure for a chat — no reply should come out mangled because a stray
  * asterisk confused the parser.
  */
@@ -28,12 +28,52 @@ export type MdBlock =
   | { type: 'code'; lang: string; value: string }
   | { type: 'quote'; children: MdBlock[] }
   | { type: 'rule' }
+  | { type: 'table'; align: MdAlign[]; head: MdInline[][]; rows: MdInline[][][] }
+
+/** How a table column is aligned; null leaves it to the reader. */
+export type MdAlign = 'left' | 'right' | 'center' | null
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*(\S*)/
 const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/
 const RULE = /^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/
 const QUOTE = /^ {0,3}>[ \t]?(.*)$/
 const MARKER = /^([ \t]*)(?:([-*+])|(\d{1,9})[.)])[ \t]+(.*)$/
+
+/** The row under a table's header: dashes per column, colons for alignment. */
+const TABLE_RULE = /^ {0,3}\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/
+
+/** One table row as its cells: outer pipes dropped, `\|` kept as a pipe. */
+function tableCells(line: string): string[] {
+  // Walked by hand rather than split on a lookbehind, which older Safari lacks.
+  const cells: string[] = []
+  let cell = ''
+  const text = line.trim()
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '\\' && text[i + 1] === '|') {
+      cell += '|'
+      i++
+    } else if (text[i] === '|') {
+      // The pipe a row opens with starts no cell; every other one ends one.
+      if (i > 0) cells.push(cell.trim())
+      cell = ''
+    } else cell += text[i]
+  }
+  // Text after the last pipe is a cell; nothing after it means the row was closed.
+  if (cell.trim() || !text.endsWith('|')) cells.push(cell.trim())
+  return cells
+}
+
+/**
+ * True when a table starts at line `i`: a row with a pipe in it, and under it a
+ * rule with as many columns. A half-streamed table is a header with no rule
+ * yet, which reads as a paragraph for the moment it lasts.
+ */
+function tableAt(lines: string[], i: number): boolean {
+  const head = lines[i]
+  const rule = lines[i + 1]
+  if (rule == null || !head.includes('|') || !rule.includes('|') || !TABLE_RULE.test(rule)) return false
+  return tableCells(head).length === tableCells(rule).length
+}
 
 type Marker = { indent: number; ordered: boolean; number: number; text: string }
 
@@ -132,6 +172,26 @@ function parseBlocks(lines: string[]): MdBlock[] {
       continue
     }
 
+    if (tableAt(lines, i)) {
+      const head = tableCells(line)
+      const align = tableCells(lines[i + 1]).map((c): MdAlign => {
+        const left = c.startsWith(':')
+        const right = c.endsWith(':')
+        return left && right ? 'center' : right ? 'right' : left ? 'left' : null
+      })
+      i += 2
+      const rows: MdInline[][][] = []
+      // Rows run until a blank line or one with no pipe in it. A short row is
+      // padded and a long one cut, so every row has the header's columns.
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        const cells = tableCells(lines[i])
+        rows.push(head.map((_, c) => parseInline(cells[c] ?? '')))
+        i++
+      }
+      blocks.push({ type: 'table', align, head: head.map((c) => parseInline(c)), rows })
+      continue
+    }
+
     const marker = markerAt(line)
     if (marker) {
       const list = parseList(lines, i, marker)
@@ -142,7 +202,7 @@ function parseBlocks(lines: string[]): MdBlock[] {
 
     const para: string[] = [line.trim()]
     i++
-    while (i < lines.length && !startsBlock(lines[i])) {
+    while (i < lines.length && !startsBlock(lines[i]) && !tableAt(lines, i)) {
       para.push(lines[i].trim())
       i++
     }
