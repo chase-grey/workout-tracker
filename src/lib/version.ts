@@ -26,6 +26,7 @@ type WorkerRegistrationLike = {
   update(): Promise<unknown>
 }
 type ServiceWorkerContainerLike = {
+  controller: { state: string } | null
   addEventListener(
     type: 'controllerchange',
     listener: () => void,
@@ -52,6 +53,15 @@ export type PullOutcome = 'swapped' | 'current' | 'failed'
  * assets are what get served.
  *
  * The listener goes on before `update()` so a fast swap can't fire in the gap.
+ *
+ * A build can also be most of the way in when the check is made: one found at
+ * launch finishes installing while the button is being reached for. The check
+ * then finds nothing newer than it, and nothing installing or waiting either,
+ * but the page is still the old build. Calling that "current" put "you're on
+ * the latest version" beside "update ready". So a takeover seen during the
+ * check, or a page whose own worker has already been retired (`redundant`: a
+ * newer one is active and about to claim the page), is a swap.
+ *
  * A swap that never lands inside the timeout still counts as `swapped`: there is
  * a newer build, and the reload that follows is the best remaining way onto it.
  */
@@ -59,8 +69,16 @@ export async function pullNewWorker(
   sw: ServiceWorkerContainerLike,
   timeoutMs = CONTROLLER_SWAP_TIMEOUT_MS,
 ): Promise<PullOutcome> {
+  let swappedMeanwhile = false
   const tookOver = new Promise<void>((resolve) => {
-    sw.addEventListener('controllerchange', () => resolve(), { once: true })
+    sw.addEventListener(
+      'controllerchange',
+      () => {
+        swappedMeanwhile = true
+        resolve()
+      },
+      { once: true },
+    )
   })
   const regs = await sw.getRegistrations()
   const checked = await Promise.all(
@@ -71,7 +89,9 @@ export async function pullNewWorker(
       ),
     ),
   )
-  if (!regs.some((r) => r.installing || r.waiting)) {
+  const onItsWay =
+    sw.controller?.state === 'redundant' || regs.some((r) => r.installing || r.waiting)
+  if (!swappedMeanwhile && !onItsWay) {
     // Nothing newer on the way. Only call it "current" if a check actually
     // reached the server — offline, every update() rejects and we know nothing.
     return checked.some(Boolean) ? 'current' : 'failed'
@@ -199,14 +219,17 @@ export function notePlace(tab: Tab) {
 // --- reloads the app triggers itself, and what to say after them ------------
 
 const FROM_KEY = 'wt:update-from'
+const LATEST = 'you’re on the latest version'
 
 /**
  * The toast for the load after an update reload: which build we left, against
- * the one now running. Null when this load wasn't one of ours.
+ * the one now running. Null when this load wasn't one of ours. A reload only
+ * happens when there was a newer build to move onto, so coming back on the
+ * same one is a move that failed, never "latest".
  */
 export function afterReloadToast(from: string | null, now: string): string | null {
   if (from == null) return null
-  return from === now ? 'you’re on the latest version' : `updated to ${now}`
+  return from === now ? 'couldn’t update' : `updated to ${now}`
 }
 
 /** Reload onto the newest build, back to Settings, with the answer waiting. */
@@ -248,7 +271,8 @@ function announceReload() {
  * lost scroll position.
  */
 export async function checkForUpdate(): Promise<void> {
-  if (!('serviceWorker' in navigator)) return reloadForUpdate()
+  // No worker (a dev server): there is nothing to ask, the button just reloads.
+  if (!('serviceWorker' in navigator)) return window.location.reload()
   const sw = navigator.serviceWorker as unknown as ServiceWorkerContainerLike
   set({ checking: true })
   if (state.ready) {
@@ -256,10 +280,11 @@ export async function checkForUpdate(): Promise<void> {
     return reloadForUpdate()
   }
   const outcome = await pullNewWorker(sw).catch((): PullOutcome => 'failed')
-  if (outcome === 'swapped') return reloadForUpdate()
+  // `ready` can also have been set while the check was out.
+  if (outcome === 'swapped' || state.ready) return reloadForUpdate()
   set({ checking: false })
   showUpdateToast(
-    outcome === 'current' ? 'you’re on the latest version' : 'couldn’t check — are you offline?',
+    outcome === 'current' ? LATEST : 'couldn’t check — are you offline?',
   )
 }
 
@@ -311,7 +336,8 @@ export function watchForUpdates() {
   }
   sw.addEventListener('controllerchange', () => {
     if (!wasControlled) return
-    set({ ready: true })
+    // "Latest" was true when it was said; it is not once a build is ready.
+    set({ ready: true, ...(state.toast?.text === LATEST ? { toast: null } : {}) })
     void reloadIfQuiet()
   })
   const check = () => {

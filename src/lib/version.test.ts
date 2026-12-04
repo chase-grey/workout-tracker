@@ -9,7 +9,7 @@ import {
 } from './version'
 
 /** A fake container whose registration can be told to swap in a new worker. */
-function fakeContainer(reg: { installing?: unknown; waiting?: unknown }) {
+function fakeContainer(reg: { installing?: unknown; waiting?: unknown; retired?: boolean }) {
   const listeners: (() => void)[] = []
   const registration = {
     installing: reg.installing ?? null,
@@ -20,6 +20,7 @@ function fakeContainer(reg: { installing?: unknown; waiting?: unknown }) {
     registration,
     takeOver: () => listeners.forEach((l) => l()),
     sw: {
+      controller: { state: reg.retired ? 'redundant' : 'activated' } as { state: string } | null,
       addEventListener: (_type: 'controllerchange', listener: () => void) => {
         listeners.push(listener)
       },
@@ -52,6 +53,36 @@ describe('pullNewWorker', () => {
     // No timeout budget at all: this must not be waiting on one.
     await expect(pullNewWorker(sw, 0)).resolves.toBe('current')
     expect(registration.update).toHaveBeenCalledOnce()
+  })
+
+  it('counts a build that finished installing while it was asking', async () => {
+    // Found at launch, activated mid-check: nothing installing or waiting, and
+    // the check finds nothing newer than it. The takeover is the evidence.
+    const { sw, registration, takeOver } = fakeContainer({})
+    registration.update.mockImplementationOnce(async () => {
+      takeOver()
+      return undefined
+    })
+    await expect(pullNewWorker(sw, 0)).resolves.toBe('swapped')
+  })
+
+  it('counts a build that is active but has not claimed the page yet', async () => {
+    const { sw, takeOver } = fakeContainer({ retired: true })
+    let outcome: string | null = null
+    const pull = pullNewWorker(sw).then((o) => (outcome = o))
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(outcome).toBe(null)
+    takeOver()
+    await pull
+    expect(outcome).toBe('swapped')
+  })
+
+  it('does not take a page with no worker serving it for a build behind', async () => {
+    const { sw } = fakeContainer({})
+    sw.controller = null
+    await expect(pullNewWorker(sw, 0)).resolves.toBe('current')
   })
 
   it('gives up waiting after the timeout so the reload still happens', async () => {
@@ -159,7 +190,8 @@ describe('afterReloadToast', () => {
     expect(afterReloadToast('abc1234', 'def5678')).toBe('updated to def5678')
   })
 
-  it('says you are current when the reload landed the same build', () => {
-    expect(afterReloadToast('abc1234', 'abc1234')).toBe('you’re on the latest version')
+  it('never calls it the latest when the reload landed the same build', () => {
+    // A reload only happens with a newer build in hand, so this one failed.
+    expect(afterReloadToast('abc1234', 'abc1234')).toBe('couldn’t update')
   })
 })
