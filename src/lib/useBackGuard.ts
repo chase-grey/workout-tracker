@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { note } from '../services/screenWatch'
+import { guardMove } from './backGuardMove'
 
 /**
  * Stamped into each guard entry this page load pushes, so a guard of ours can be
@@ -37,16 +38,52 @@ function ownGuard(): boolean {
  * claiming back, and none once nothing is.
  */
 function sync() {
-  if (claims.length > 0) {
-    if (!ownGuard()) {
-      window.history.pushState({ backGuard: PAGE_ID }, '')
-      note('guard+', { claims: claims.length })
-    }
-  } else if (ownGuard()) {
+  const move = guardMove({ claims: claims.length, own: ownGuard(), touched: touched() })
+  if (move === 'push') {
+    window.history.pushState({ backGuard: PAGE_ID }, '')
+    note('guard+', { claims: claims.length })
+  } else if (move === 'wait') {
+    waitForTouch()
+  } else if (move === 'drop') {
     dropping = true
     note('guard-')
     window.history.back()
   }
+}
+
+/** A gesture was seen, for a browser that can't say whether it counted. */
+let sawGesture = false
+let waiting = false
+
+/**
+ * Whether the user has interacted with this document, which is what makes the
+ * entry under the guard one the browser's back will land on (lib/backGuardMove).
+ */
+function touched(): boolean {
+  const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } })
+    .userActivation
+  return activation ? activation.hasBeenActive : sawGesture
+}
+
+const GESTURES = ['pointerup', 'touchend', 'mousedown', 'keydown', 'click'] as const
+
+/** Push the guard that is owed as soon as the page has been touched. */
+function waitForTouch() {
+  if (waiting) return
+  waiting = true
+  note('guard-wait', { claims: claims.length })
+  const onGesture = () => {
+    sawGesture = true
+    // After the event, so the browser has marked the entry before one is pushed
+    // over it. A gesture that did not count (a scroll) leaves this listening.
+    window.setTimeout(() => {
+      if (!waiting || !touched()) return
+      waiting = false
+      for (const type of GESTURES) window.removeEventListener(type, onGesture, true)
+      sync()
+    }, 0)
+  }
+  for (const type of GESTURES) window.addEventListener(type, onGesture, { capture: true, passive: true })
 }
 
 // One listener for the app's lifetime: the guard can be popped at any moment, and

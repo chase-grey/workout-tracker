@@ -199,7 +199,7 @@ async function launchChromium(exe, profileDir) {
       await until(() => this.eval(`document.readyState === 'complete'`), url)
     },
     async eval(expression) {
-      const r = await call('Runtime.evaluate', { expression: asJson(expression), awaitPromise: true, returnByValue: true })
+      const r = await call('Runtime.evaluate', { expression: asJson(expression), awaitPromise: true, returnByValue: true, userGesture: true })
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
       return JSON.parse(r.result.value)
     },
@@ -302,6 +302,9 @@ async function launchFirefox(exe, profileDir) {
         expression: asJson(expression),
         target: { context },
         awaitPromise: true,
+        // A press made from here counts as the user's, as a thumb's would: the app
+        // holds its back guard until the page has been touched.
+        userActivation: true,
         resultOwnership: 'none',
       })
       if (r.type === 'exception') throw new Error(r.exceptionDetails?.text ?? 'evaluate failed')

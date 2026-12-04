@@ -589,7 +589,11 @@ const APP_FLOWS = [
         })()`)
         await page.goto(`${base}/`)
         await sleep(2500)
+        // No back guard on a page nobody has touched: the browser's back skips an
+        // entry pushed over one, which is the grey screen. It comes with the first press.
+        if (await page.eval(`!!(history.state && history.state.backGuard)`)) note('coach: the back guard was pushed before the page was touched')
         if (!(await page.eval(pressJs('coach', false)))) return false
+        await sleep(300)
         for (let i = 0; i < 20; i++) {
           await sleep(400)
           if (await page.eval(`!!document.querySelector('button[aria-label="past chats"]')`)) return true
