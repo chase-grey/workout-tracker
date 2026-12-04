@@ -39,7 +39,7 @@ export const PROVIDERS: readonly Provider[] = [
     wire: 'anthropic',
     baseUrl: 'https://api.anthropic.com',
     defaultModel: 'claude-sonnet-5-5',
-    models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'],
+    models: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'],
     keyHint: 'sk-ant-…',
   },
   {

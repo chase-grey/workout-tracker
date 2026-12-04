@@ -134,6 +134,7 @@ describe('takesFallbacks', () => {
     expect(takesFallbacks('claude-opus-5')).toBe(true)
     expect(takesFallbacks('claude-sonnet-5-5')).toBe(true)
     expect(takesFallbacks('claude-fable-5-1')).toBe(true)
+    expect(takesFallbacks('claude-fable-5-2')).toBe(true)
     expect(takesFallbacks('claude-sonnet-5')).toBe(false)
     expect(takesFallbacks('claude-haiku-5-5')).toBe(false)
     expect(takesFallbacks('claude-sonnet-4-6')).toBe(false)

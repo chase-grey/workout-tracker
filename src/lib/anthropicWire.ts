@@ -151,5 +151,5 @@ export function fromAnthropicReply(reply: AnthropicReply): AssistantTurn {
  * Sent to any other model it would be rejected.
  */
 export function takesFallbacks(model: string): boolean {
-  return /^claude-(opus-5|sonnet-5-5|fable-5-1)/.test(model)
+  return /^claude-(opus-5|sonnet-5-5|fable-5-[12])/.test(model)
 }
