@@ -548,12 +548,10 @@ export const FLEX_ROUTINES: Record<FlexRoutineKey, FlexRoutine> = {
     // posture is what you stand in unprompted, so there is no warm one.
     coldShots: ['pelvic-tilt'],
     warmShots: [],
-    // It arrived asking for six. The owner settled on five from the week of
-    // 2026-11-30, and had the one week six covered judged at four.
-    weeklyDays: [
-      { from: '2026-11-23', days: 4 },
-      { from: '2026-11-30', days: 5 },
-    ],
+    // It arrived asking for six, and the one week six covered was judged at
+    // four on the owner's ruling. Five was asked of the week of 2026-11-30 and
+    // withdrawn before that week ended, so it has no entry: four from the start.
+    weeklyDays: [{ from: '2026-11-23', days: 4 }],
   },
 }
 

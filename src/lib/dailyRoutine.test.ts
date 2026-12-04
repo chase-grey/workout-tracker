@@ -21,7 +21,7 @@ const TUE = '2026-11-24'
 const WED = '2026-11-25'
 const SUN = '2026-11-29'
 const LAST_SUN = '2026-11-22'
-// The week after, the first held to five.
+// The week after.
 const NEXT_MON = '2026-11-30'
 const NEXT_SUN = '2026-12-06'
 
@@ -50,21 +50,22 @@ describe('dailyStanding', () => {
   })
 
   it('owes today until today is done', () => {
-    expect(dailyStanding([], 'pelvic_tilt', NEXT_MON)).toEqual({ done: 0, goal: 5, owedToday: true })
-    expect(dailyStanding([entry(NEXT_MON, ['pelvic_tilt'])], 'pelvic_tilt', NEXT_MON)).toEqual({ done: 1, goal: 5, owedToday: false })
+    expect(dailyStanding([], 'pelvic_tilt', NEXT_MON)).toEqual({ done: 0, goal: 4, owedToday: true })
+    expect(dailyStanding([entry(NEXT_MON, ['pelvic_tilt'])], 'pelvic_tilt', NEXT_MON)).toEqual({ done: 1, goal: 4, owedToday: false })
     expect(dailyStanding([entry(MON, ['pelvic_tilt'])], 'pelvic_tilt', TUE)?.owedToday).toBe(true)
   })
 
-  it('owes nothing for the rest of the week once five are in', () => {
-    const five = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].map((d) =>
+  it('owes nothing for the rest of the week once four are in', () => {
+    const four = ['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03'].map((d) =>
       entry(d, ['pelvic_tilt']),
     )
-    expect(dailyStanding(five, 'pelvic_tilt', NEXT_SUN)).toEqual({ done: 5, goal: 5, owedToday: false })
+    expect(dailyStanding(four, 'pelvic_tilt', NEXT_SUN)).toEqual({ done: 4, goal: 4, owedToday: false })
   })
 
   it('reads the days owed off the week it is asked about', () => {
     expect(dailyStanding([], 'pelvic_tilt', SUN)?.goal).toBe(4)
-    expect(dailyStanding([], 'pelvic_tilt', NEXT_MON)?.goal).toBe(5)
+    expect(dailyStanding([], 'pelvic_tilt', NEXT_MON)?.goal).toBe(4)
+    expect(dailyStanding([], 'pelvic_tilt', LAST_SUN)?.goal).toBe(0)
   })
 })
 
@@ -101,8 +102,8 @@ describe('plannedStretchRotation', () => {
 describe('the week a daily routine is owed in', () => {
   it('is held to the days in force that week, from the week it began and not before', () => {
     expect(dailyStretchDays(OWNER, MON)).toBe(4)
-    expect(dailyStretchDays(OWNER, NEXT_MON)).toBe(5)
-    expect(dailyStretchDays(OWNER, '2027-03-01')).toBe(5)
+    expect(dailyStretchDays(OWNER, NEXT_MON)).toBe(4)
+    expect(dailyStretchDays(OWNER, '2027-03-01')).toBe(4)
     expect(dailyStretchDays(OWNER, '2026-11-16')).toBe(0)
     expect(dailyStretchDays(['side_split', 'head_to_toe'], MON)).toBe(0)
   })
@@ -119,7 +120,7 @@ describe('the week a daily routine is owed in', () => {
     try {
       setActiveProfile(profile)
       expect(weeklyGoalsFor(MON).flex).toBe(4)
-      expect(weeklyGoalsFor(NEXT_MON).flex).toBe(5)
+      expect(weeklyGoalsFor(NEXT_MON).flex).toBe(4)
       expect(weeklyGoalsFor('2026-11-16').flex).toBe(2)
       // Untouched beside it.
       expect(weeklyGoalsFor(MON)).toMatchObject({ workouts: 2, calDays: 6 })
@@ -136,7 +137,7 @@ describe('the week a daily routine is owed in', () => {
 
       setActiveProfile(undefined)
       expect(weeklyGoalsFor(MON).flex).toBe(4)
-      expect(weeklyGoalsFor(NEXT_MON).flex).toBe(5)
+      expect(weeklyGoalsFor(NEXT_MON).flex).toBe(4)
       expect(weeklyGoalsFor('2026-11-16').flex).toBe(2)
     } finally {
       setActiveProfile(undefined)

@@ -3,7 +3,7 @@
  *
  * Most routines are skills trained in turn: whichever wasn't done last is next
  * (see lib/flexSkills.stretchRotationFor). A corrective is different — the
- * pelvic tilt routine is owed five days of seven (FlexRoutine.weeklyDays), so it
+ * pelvic tilt routine is owed four days of seven (FlexRoutine.weeklyDays), so it
  * doesn't take a turn, it stands in front of the turns: while a profile trains
  * one, it is the routine that's up next, and the others are simply there to be
  * started.
@@ -27,8 +27,8 @@ export const isDailyRoutine = (routine: FlexRoutineKey): boolean => FLEX_ROUTINE
  * `skills`: the most any of them asks for, and 0 where none does or the week is
  * from before it did. This is what the week's stretch goal is held to (see
  * weeklyStreak.weeklyGoalsFor) — any stretch session counts toward it, a second
- * routine the same day included (stretchRotation.stretchSessionDates), and five
- * of them is what doing the routine five days comes to.
+ * routine the same day included (stretchRotation.stretchSessionDates), and four
+ * of them is what doing the routine four days comes to.
  */
 export function dailyStretchDays(skills: FlexRoutineKey[], week: string): number {
   let days = 0

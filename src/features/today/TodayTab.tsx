@@ -146,7 +146,7 @@ export function TodayTab({ onStart, onStartStretch, onStartAbs }: Props) {
   )
 
   // The stretch that's up next: a routine owed by the day (the pelvic tilt
-  // corrective, five days of seven) until today's is done, and otherwise the next
+  // corrective, four days of seven) until today's is done, and otherwise the next
   // of the routines that take turns. With a daily routine trained, the ones that
   // take turns are never marked — see lib/dailyRoutine.
   const routines = stretchRoutinesFor(profile)

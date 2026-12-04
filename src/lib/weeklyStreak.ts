@@ -47,7 +47,7 @@ export function weeklyGoalsFor(week: string): WeeklyGoalConfig {
 /**
  * A week a daily stretch routine is trained in is held to its days rather than
  * to a smaller stretch goal (see lib/dailyRoutine): the pelvic tilt corrective
- * is owed five days of seven, so the week asks for five. Only where flexibility
+ * is owed four days of seven, so the week asks for four. Only where flexibility
  * was being tracked that week, and never downward — a goal already above it
  * stands.
  */

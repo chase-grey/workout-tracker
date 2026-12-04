@@ -95,7 +95,7 @@ describe('rulesOf', () => {
       variant: 'alternate',
       sideLead: 'alternate',
       coreDays: 3,
-      tiltDays: 5,
+      tiltDays: 4,
     })
   })
 
