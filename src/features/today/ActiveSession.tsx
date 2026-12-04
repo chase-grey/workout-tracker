@@ -108,6 +108,7 @@ import { useSessionFade } from '../../lib/useSessionFade'
 import { AD_HOC_SETS, adHocAdditions, defaultSets, exerciseOptions, matchTypedName } from '../../lib/adHocExercise'
 import { unbroken } from '../../lib/unbroken'
 import { sendScreenReportSoon } from '../../services/screenReport'
+import { SheetHandle } from '../../components/SheetHandle'
 
 type Props = {
   session: WorkoutSession
@@ -1921,6 +1922,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
             onClick={(e) => e.stopPropagation()}
             style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
           >
+            <SheetHandle onClose={() => setShowCircuitRest(false)} />
             <h3 className="mb-3 text-lg font-bold">{roundMode ? 'rest between rounds' : 'rest between these moves'}</h3>
             <div className="flex flex-col gap-1">
               {/* One row per station, so a circuit that rests after only one of
@@ -1981,6 +1983,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
             onClick={(e) => e.stopPropagation()}
             style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
           >
+            <SheetHandle onClose={() => setShowList(false)} />
             <h3 className="mb-3 text-lg font-bold">workout checklist</h3>
             <ChecklistClock
               startedAt={session.startedAt}
@@ -2281,6 +2284,7 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
             }}
             style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
           >
+            <SheetHandle onClose={() => setShowAddExercise(false)} />
             <h3 id="add-exercise-title" className="mb-3 text-lg font-bold">add an exercise</h3>
             <div className="flex flex-col gap-3">
               {/* A native select: the OS picker is the one list control that's

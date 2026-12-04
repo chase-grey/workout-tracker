@@ -1623,6 +1623,10 @@ button:active .nav-icon {
     overflow-y: auto;
     border-radius: 1.5rem;
   }
+  /* A dialog in a window is not dragged anywhere: the bar is a phone's. */
+  .sheet-handle {
+    display: none;
+  }
   /* A screen that takes the whole window (the plan editor, the camera steps)
      keeps its contents to a readable measure in the middle of it. */
   .fixed.inset-0.flex.flex-col.bg-bg > * {

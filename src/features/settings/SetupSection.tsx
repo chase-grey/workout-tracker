@@ -8,6 +8,7 @@ import { DEFAULT_STRENGTH, planFor, rebuildPlan } from '../../config/planTemplat
 import { SetupEditor, type SetupResult } from '../setup/Welcome'
 import { PressButton, SETTINGS_BUTTON, SETTINGS_FIELD, SETTINGS_LABEL } from './PressButton'
 import { AiPlanButtons, pastesToAi } from '../companion/AiPlanSection'
+import { SheetHandle } from '../../components/SheetHandle'
 
 /** The setup form over the whole app, in the shell's own sizing so the keyboard shrinks it as it does everywhere. */
 function Overlay({ children }: { children: ReactNode }) {
@@ -80,6 +81,7 @@ export function UpdateGoals() {
           {confirm && (
             <div className="fixed inset-0 z-[80] flex items-end bg-black/60 sm:items-center sm:justify-center">
               <div className="flex w-full flex-col gap-3 rounded-t-2xl bg-surface p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:max-w-md sm:rounded-2xl">
+                <SheetHandle onClose={() => setConfirm(null)} />
                 <h2 className="text-lg font-bold">replace your workout plan?</h2>
                 <p className="text-sm text-neutral-300">
                   your lifting answers changed. a new plan is built from them. exercises you added yourself stay;

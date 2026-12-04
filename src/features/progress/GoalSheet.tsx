@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { createPortal } from 'react-dom'
 import { useBackGuard } from '../../lib/useBackGuard'
+import { SheetHandle } from '../../components/SheetHandle'
 
 /**
  * What a tap on a goal asks for. The tap used to go straight to the screen the
@@ -53,6 +54,7 @@ export function GoalSheet({
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onCancel} />
         <h3 id={titleId} className="mb-4 text-lg font-bold">{title}</h3>
         <div className="flex flex-col gap-2">
           <button type="button" onClick={onAction} className={`${button} bg-accent text-on-accent`}>

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useData } from '../../store/DataContext'
+import { SheetHandle } from '../../components/SheetHandle'
 
 /** `scale` and `bodyFat` say which of the two fields this person can fill in (see lib/profile). */
 export function WeightLogSheet({
@@ -36,6 +37,7 @@ export function WeightLogSheet({
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onClose} />
         <h2 className="mb-4 text-lg font-bold">log body measurement</h2>
         <div className={`grid gap-3 ${scale && showBodyFat ? 'grid-cols-2' : 'grid-cols-1'}`}>
           {scale && (

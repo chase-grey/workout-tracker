@@ -34,6 +34,7 @@ import { useBackGuard } from '../../lib/useBackGuard'
 import { CardioLogSheet } from './CardioLogSheet'
 import { PlanEditorSheet } from '../settings/PlanEditorSheet'
 import type { DayType } from '../../types'
+import { SheetHandle } from '../../components/SheetHandle'
 
 const tileButton =
   'min-h-[52px] w-full rounded-2xl bg-surface px-2 text-lg font-bold leading-tight active:bg-surface-2'
@@ -363,6 +364,7 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onClose} />
         <h2 className="mb-4 text-lg font-bold">{title}</h2>
         {children}
       </div>

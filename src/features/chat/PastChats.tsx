@@ -1,7 +1,6 @@
 import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { MdArrowBack, MdBuild } from 'react-icons/md'
-import { useBackGuard } from '../../lib/useBackGuard'
 import {
   chatTitle,
   chatWhen,
@@ -12,6 +11,7 @@ import {
   type KeptTurn,
 } from '../../lib/coachChats'
 import { Markdown } from './Markdown'
+import { SheetHandle } from '../../components/SheetHandle'
 
 const STATUS_WORDS = { pending: 'not answered', approved: 'approved', rejected: 'rejected' } as const
 
@@ -73,8 +73,6 @@ export function PastChats({ onClose }: { onClose: () => void }) {
     setOpenId(null)
     setConfirmRemove(false)
   }
-  // Back steps out of the chat being read first, then out of the list.
-  useBackGuard(true, open ? back : onClose)
 
   const remove = (id: string) => {
     if (!confirmRemove) return setConfirmRemove(true)
@@ -102,6 +100,8 @@ export function PastChats({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
       >
+        {/* Back steps out of the chat being read first, then out of the list. */}
+        <SheetHandle onClose={onClose} onBack={open ? back : onClose} />
         <div className="mb-3 flex items-center gap-2">
           {open && (
             <button

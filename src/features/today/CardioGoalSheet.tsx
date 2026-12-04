@@ -1,5 +1,6 @@
 import { useBackGuard } from '../../lib/useBackGuard'
 import { CardioGoalForm } from './CardioGoalForm'
+import { SheetHandle } from '../../components/SheetHandle'
 
 /**
  * The cardio goal form (CardioGoalForm) as a sheet over Today or Progress.
@@ -14,6 +15,7 @@ export function CardioGoalSheet({ onClose }: { onClose: (saved?: boolean) => voi
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={() => onClose()} />
         <h2 className="mb-4 text-lg font-bold">cardio goal</h2>
         <CardioGoalForm onSaved={() => onClose(true)} />
       </div>

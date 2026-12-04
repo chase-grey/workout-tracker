@@ -13,6 +13,7 @@ import {
   type CountUnit,
 } from '../lib/exerciseHistory'
 import { discomfortCounts, discomfortReports, fmtDiscomfortCount } from '../lib/discomfort'
+import { SheetHandle } from './SheetHandle'
 
 /**
  * Recent-performance sheet for one exercise, opened from the target row
@@ -91,6 +92,7 @@ export function ExerciseHistorySheet({
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onClose} />
         <h3 className="mb-3 text-lg font-bold">{name}</h3>
 
         {target && (

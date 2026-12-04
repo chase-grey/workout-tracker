@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { SheetHandle } from './SheetHandle'
 
 /**
  * A question asked before something that can't be taken back — finishing a
@@ -42,6 +43,7 @@ export function ConfirmSheet({
         onClick={(event) => event.stopPropagation()}
         style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onCancel} />
         <h3 id={titleId} className="mb-4 text-lg font-bold">{question}</h3>
         <div className="flex gap-2">
           <button

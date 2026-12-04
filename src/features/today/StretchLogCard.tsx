@@ -3,6 +3,7 @@ import type { FlexEntry } from '../../lib/flex'
 import { parseISODate, toISODate, weekStartISO } from '../../lib/dates'
 import { useBackGuard } from '../../lib/useBackGuard'
 import { usePressAction } from '../../lib/usePressAction'
+import { SheetHandle } from '../../components/SheetHandle'
 
 /**
  * Flexibility for someone who counts stretch sessions rather than trains a skill
@@ -69,6 +70,7 @@ function StretchLogSheet({ onSave, onClose }: { onSave: (date: string) => void; 
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onClose} />
         <h2 className="mb-4 text-lg font-bold">log stretch</h2>
         <label className="block text-xs text-neutral-400">
           date

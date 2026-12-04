@@ -7,6 +7,7 @@ import { isSupplementalSet } from '../../lib/session'
 import { useBackGuard } from '../../lib/useBackGuard'
 import type { CalendarAction, CalendarDay, CalendarItem } from '../../lib/weekCalendar'
 import { PillarMark } from './PillarMark'
+import { SheetHandle } from '../../components/SheetHandle'
 
 type Line = { name: string; detail: string }
 type Group = { label?: string; lines: Line[] }
@@ -87,6 +88,7 @@ export function CalendarItemSheet({
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onClose} />
         <p className="text-xs tracking-wide text-neutral-500">
           {date} · {done ? 'done' : 'planned'}
         </p>

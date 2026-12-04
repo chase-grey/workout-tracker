@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useData } from '../../store/DataContext'
 import { latestMeasurement, type AbsVisibility } from '../../lib/bodyComp'
+import { SheetHandle } from '../../components/SheetHandle'
 
 const VISIBILITY_OPTIONS: { value: AbsVisibility; label: string }[] = [
   { value: 'none', label: 'not visible' },
@@ -65,6 +66,7 @@ export function MeasurementLogSheet({ onClose }: { onClose: () => void }) {
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onClose} />
         <h2 className="mb-4 text-lg font-bold">log measurement</h2>
         <div className="flex gap-3">
           {field('waist', waist, setWaist, '32', true)}

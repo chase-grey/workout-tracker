@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom'
 import { MdOpenInNew, MdPlayCircleOutline, MdSearch } from 'react-icons/md'
 import { howTo, videoUrl } from '../config/howTo'
 import { TAP_SHIELD } from '../lib/useScreenTap'
+import { SheetHandle } from './SheetHandle'
 
 /**
  * How one movement is done: the cues to read between sets, and where to watch
@@ -47,6 +48,7 @@ export function HowToSheet({
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onClose} />
         <h3 className="mb-3 text-lg font-bold">{content.name}</h3>
 
         {content.cues.length > 0 && (

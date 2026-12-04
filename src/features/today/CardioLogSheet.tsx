@@ -17,6 +17,7 @@ import { useLongPress } from '../../lib/useLongPress'
 import type { CardioPin } from '../../lib/homeTiles'
 import type { PlannedCardio } from '../../lib/cardioPlan'
 import { useData } from '../../store/DataContext'
+import { SheetHandle } from '../../components/SheetHandle'
 
 const inputClass =
   'mt-1 min-h-[52px] w-full rounded-xl bg-surface-2 px-3 text-center text-2xl tabular-nums focus:outline-none focus:ring-2 focus:ring-accent'
@@ -137,6 +138,7 @@ export function CardioLogSheet({
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(2rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onClose} />
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold">{pinning ? 'pin cardio' : 'log cardio'}</h2>
           {onGoal && (

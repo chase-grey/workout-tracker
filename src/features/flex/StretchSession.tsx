@@ -75,6 +75,7 @@ import { expectedProgress, projectedSoFar } from '../../lib/sessionPace'
 import { offSecAt, resumeOffClock, runningOffSec, runningOffSecSince, sessionElapsedSec, stepOff, stepOn } from '../../lib/offClock'
 import { unbroken } from '../../lib/unbroken'
 import { sendScreenReportSoon } from '../../services/screenReport'
+import { SheetHandle } from '../../components/SheetHandle'
 
 /**
  * Seconds of rest the menu hands out where the routine prescribes none — the feet
@@ -196,6 +197,7 @@ function RoutineChecklist({
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
       >
+        <SheetHandle onClose={onClose} />
         <h3 className="mb-3 text-lg font-bold">routine checklist</h3>
         {clock}
         <div className="flex flex-col gap-3">
