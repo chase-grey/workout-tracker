@@ -50,7 +50,6 @@ describe('settleInWaitsForTap', () => {
     expect(waiting.map((step) => step.exKey)).toEqual([
       'standing_pelvic_tilt',
       'hip_thrust',
-      'rkc_plank',
       'lunge_stretch',
       'rectus_femoris_stretch',
     ])
@@ -85,8 +84,8 @@ describe('holdsOnReady', () => {
         }
       })
     }
-    // The plank and the lunge stretch each come off a rest, which waits for a tap.
-    for (const key of ['rkc_plank', 'lunge_stretch']) {
+    // The lunge stretch comes off the thrust's rest, which waits for a tap.
+    for (const key of ['lunge_stretch']) {
       const at = crossings.find(({ step }) => step.exKey === key)!
       expect(at.prev!.restSec).toBeGreaterThan(5)
       expect(holdsOnReady(at.step, at.prev, 'pelvic_tilt', { tappedIn: true, handsFreeNewExercise: false })).toBe(false)

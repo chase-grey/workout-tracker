@@ -137,6 +137,18 @@ describe('loadFlexPlans', () => {
     expect(storage.loadFlexPlans().head_to_toe[0].exercises[0].sideSwitchSec).toBe(10)
   })
 
+  // The RKC plank left the pelvic tilt routine on 2026-12-04; a saved routine
+  // carries its own copy of it.
+  it('takes the RKC plank out of a saved pelvic tilt routine, once', () => {
+    const plank = { ...CUSTOM[0].exercises[0], key: 'rkc_plank', holdSec: 30, openHold: true }
+    const saved = [...CUSTOM, { label: 'abs', exercises: [plank] }]
+    storage.saveFlexPlans({ ...defaultFlexPlans(), pelvic_tilt: saved })
+    expect(storage.loadFlexPlans().pelvic_tilt).toEqual(CUSTOM)
+    // One put back after that is someone's own.
+    storage.saveFlexPlans({ ...defaultFlexPlans(), pelvic_tilt: saved })
+    expect(storage.loadFlexPlans().pelvic_tilt).toEqual(saved)
+  })
+
   it('round-trips a saved map', () => {
     storage.saveFlexPlans({ ...defaultFlexPlans(), side_split: CUSTOM, head_to_toe: CUSTOM })
     expect(storage.loadFlexPlans()).toEqual({ ...defaultFlexPlans(), side_split: CUSTOM, head_to_toe: CUSTOM })

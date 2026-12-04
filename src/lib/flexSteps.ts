@@ -43,6 +43,19 @@ export function withoutMistakenSideSwitches(plan: FlexBlock[]): FlexBlock[] {
   }))
 }
 
+/**
+ * A saved pelvic tilt routine without the RKC plank it shipped with until
+ * 2026-12-04, and without the block that held it if nothing else is in there.
+ * A routine saved on a device is a copy of the shipped one, so taking the plank
+ * out of the default doesn't reach it.
+ */
+export function withoutRkcPlank(plan: FlexBlock[]): FlexBlock[] {
+  if (!plan.some((block) => block.exercises.some((ex) => ex.key === 'rkc_plank'))) return plan
+  return plan
+    .map((block) => ({ ...block, exercises: block.exercises.filter((ex) => ex.key !== 'rkc_plank') }))
+    .filter((block) => block.exercises.length > 0)
+}
+
 /** The routine with one exercise's side switch set, held to whole seconds in range. */
 export function withSideSwitchSec(plan: FlexBlock[], exKey: string, sec: number): FlexBlock[] {
   const sideSwitchSec = Math.min(SIDE_SWITCH_MAX_SEC, Math.max(SIDE_SWITCH_MIN_SEC, Math.round(sec)))

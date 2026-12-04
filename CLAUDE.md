@@ -152,8 +152,10 @@ Any set a session writes as workout rows wears the trend button
 sessions (2026-11-25). In the lift session that is every set, one per station
 on a round screen. In the stretch session it is whatever
 `flexSteps.loggedExerciseOf(step)` names: the typed-in sets (the hip thrust,
-the sit-ups) and an open hold (the RKC plank), and never a paced stretch, which
-logs nothing. A new kind of step that logs sets joins `loggedExerciseOf`;
+the sit-ups) and an open hold, and never a paced stretch, which logs nothing.
+No routine ships an open hold since the RKC plank left the pelvic tilt routine
+(Chase, 2026-12-04: "remove it"); `flexRoutines.test.ts` fails if a plank comes
+back. A new kind of step that logs sets joins `loggedExerciseOf`;
 `flexRoutines.test.ts` walks every shipped routine and fails if one is missed.
 
 ## What a session's clock counts

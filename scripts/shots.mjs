@@ -843,9 +843,6 @@ const APP_FLOWS = [
       'session/pelvic-tilt-thrust',
       'session/pelvic-tilt-thrust-history',
       'session/pelvic-tilt-ready-tapped',
-      'session/pelvic-tilt-into-plank',
-      'session/pelvic-tilt-plank',
-      'session/pelvic-tilt-plank-history',
       'session/pelvic-tilt-into-lunge',
       'session/lift-hold-count',
       'session/stretch-paused',
@@ -1030,7 +1027,7 @@ const APP_FLOWS = [
           await sleep(1200)
           await take('session/pelvic-tilt-thrust')
           // The sets this routine logs, each with its past attempts open (see
-          // flexSteps.loggedExerciseOf): the thrust it is on, then the plank.
+          // flexSteps.loggedExerciseOf): the thrust it is on.
           const history = async (name, id) => {
             if (await page.eval(pressJs(`recent sessions for ${name}`))) {
               await sleep(900)
@@ -1040,7 +1037,7 @@ const APP_FLOWS = [
             } else note(`session: no history button on the ${name}`)
           }
           await history('hip thrust', 'thrust')
-          // On through the thrust and the plank. Each rest is tapped away, and
+          // On through the thrust. Each rest is tapped away, and
           // that tap is the answer: what follows it is the count, never "ready?"
           // (see lib/settleIn's holdsOnReady).
           const seen = new Set()
@@ -1058,7 +1055,8 @@ const APP_FLOWS = [
             if (over === 'ready?') note(`session: "ready?" asked after a rest was tapped away, into ${title}`)
             // A typed-in set's later rounds come straight off the rest, to the card.
             else if (!/^[1-5]$/.test(over) && !title.includes('thrust')) note(`session: no count after a rest was tapped away, into ${title} (${over || 'nothing'})`)
-            const name = title.toLowerCase().includes('plank') ? 'plank' : title.toLowerCase().includes('lunge') ? 'lunge' : null
+            if (title.toLowerCase().includes('plank')) note('session: the pelvic tilt routine still holds a plank')
+            const name = title.toLowerCase().includes('lunge') ? 'lunge' : null
             if (name && !seen.has(name)) {
               seen.add(name)
               await take(`session/pelvic-tilt-into-${name}`)
@@ -1066,11 +1064,6 @@ const APP_FLOWS = [
             }
             await sleep(6000)
             if ((await page.eval(overlayJs)).split('|')[1]) note(`session: the count into ${title} never ended`)
-            if (name === 'plank' && !seen.has('plank-up')) {
-              seen.add('plank-up')
-              await take('session/pelvic-tilt-plank')
-              await history('RKC plank', 'plank')
-            }
           }
           if (!seen.has('lunge')) note('session: never reached the lunge stretch')
         }

@@ -1,5 +1,5 @@
 import { DEFAULT_FLEX_ROUTINE, type FlexBlock } from './flexPlan'
-import { HIP_THRUST, RKC_PLANK, ROUTINE_THRUST_MAX_LBS } from './plan'
+import { HIP_THRUST, ROUTINE_THRUST_MAX_LBS } from './plan'
 import type { PhotoKind } from '../lib/photoSteps'
 
 /**
@@ -384,18 +384,19 @@ const SHOULDER_BLOCKS: FlexBlock[] = [
 
 /**
  * The anterior pelvic tilt corrective (Built With Science's daily routine): find
- * the posterior tilt lying down, find it again standing, load it with the glutes
- * and the abs, then lengthen the two hip flexors that pull the pelvis forward.
+ * the posterior tilt lying down, find it again standing, load it with the
+ * glutes, then lengthen the two hip flexors that pull the pelvis forward.
  *
  * The order is theirs and it's the right one: the tilts teach the position, the
- * thrust and the plank are both cued off it ("tuck, then squeeze"), and the
- * stretches go last, warm. Both stretches are held with the same tuck — without
- * it a lunge stretch arches the low back instead of opening the hip.
+ * thrust is cued off it ("tuck, then squeeze"), and the stretches go last, warm.
+ * Both stretches are held with the same tuck — without it a lunge stretch
+ * arches the low back instead of opening the hip.
  *
- * The plank is prescribed as a max hold, and it is one (`openHold`): the clock
- * counts up until a tap ends it, the time is logged, and the time to beat is a
- * little past the last one (see lib/holdChallenge). Thirty seconds is only where
- * the first one starts from.
+ * The post's RKC plank, two max holds between the thrust and the stretches, was
+ * taken out on 2026-12-04: the training days already load the abs through the
+ * same tuck (the cable crunch, the hanging raise), and a short bodyweight hold
+ * added little beside them. A routine saved on a device loses it too (see
+ * flexSteps.withoutRkcPlank).
  *
  * The thrust is the one set that's typed in rather than paced (`load`): ten or
  * more reps, with whatever weight is to hand or none. What's to hand stops at
@@ -437,22 +438,6 @@ const PELVIC_TILT_BLOCKS: FlexBlock[] = [
         tempo: '',
         restSec: HIP_THRUST.restSec,
         load: { repMin: HIP_THRUST.repMin, repMax: HIP_THRUST.repMax, increment: HIP_THRUST.increment ?? 5, weightCapLbs: ROUTINE_THRUST_MAX_LBS },
-      },
-    ],
-  },
-  {
-    label: 'abs',
-    exercises: [
-      {
-        key: RKC_PLANK.key,
-        name: RKC_PLANK.name,
-        sets: String(RKC_PLANK.sets),
-        maxSets: RKC_PLANK.sets,
-        reps: 1,
-        tempo: '',
-        holdSec: RKC_PLANK.repMin,
-        openHold: true,
-        restSec: RKC_PLANK.restSec,
       },
     ],
   },

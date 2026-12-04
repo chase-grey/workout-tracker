@@ -9,6 +9,7 @@ import {
   switchesSides,
   withSideSwitchSec,
   withoutMistakenSideSwitches,
+  withoutRkcPlank,
 } from './flexSteps'
 import type { FlexBlock } from '../config/flexPlan'
 import { STRETCH_CORE } from '../config/plan'
@@ -226,6 +227,28 @@ describe('buildFlexSteps — per-side stretches', () => {
     it('is absent when a rest already sits between the sides', () => {
       const steps = buildFlexSteps([{ label: 'B', exercises: [perSide({ restSec: 60 })] }])
       expect(steps.every((s) => s.sideSwitchSec === undefined)).toBe(true)
+    })
+  })
+
+  describe('withoutRkcPlank', () => {
+    const plank = { ...ex('rkc_plank', 2), holdSec: 30, openHold: true }
+
+    it('takes the plank out of a saved routine, and its block when that is all it held', () => {
+      const saved = [
+        { label: 'glutes', exercises: [ex('hip_thrust', 3)] },
+        { label: 'abs', exercises: [plank] },
+        { label: 'hip flexors', exercises: [ex('lunge_stretch', 2)] },
+      ]
+      expect(withoutRkcPlank(saved)).toEqual([saved[0], saved[2]])
+    })
+
+    it('keeps a block that holds something else beside it', () => {
+      const saved = [{ label: 'abs', exercises: [plank, ex('dead_bug', 2)] }]
+      expect(withoutRkcPlank(saved)).toEqual([{ label: 'abs', exercises: [ex('dead_bug', 2)] }])
+    })
+
+    it('hands back the same routine when there is no plank in it', () => {
+      expect(withoutRkcPlank(FLEX_ROUTINES.pelvic_tilt.blocks)).toBe(FLEX_ROUTINES.pelvic_tilt.blocks)
     })
   })
 

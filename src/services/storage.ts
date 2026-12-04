@@ -12,7 +12,7 @@ import type { ProviderId } from '../lib/aiProvider'
 import type { TrackedIssue } from './issues'
 import { normalizeQueue, type QueuedWrite } from '../lib/outbox'
 import { withMatSitups } from '../lib/stretchCore'
-import { withoutMistakenSideSwitches } from '../lib/flexSteps'
+import { withoutMistakenSideSwitches, withoutRkcPlank } from '../lib/flexSteps'
 import { withRenamedKeys } from '../lib/renamedKeys'
 import type { RestTally } from '../lib/rest'
 import type { SetClock } from '../lib/setClock'
@@ -65,6 +65,9 @@ const KEYS = {
   // taken out (see flexSteps.withoutMistakenSideSwitches), so a ten someone sets
   // for themselves afterwards is left alone.
   sideSwitchRepaired: 'wt.flexplans.sideSwitchRepaired',
+  // Set once the RKC plank has been taken out of a saved pelvic tilt routine
+  // (see flexSteps.withoutRkcPlank), so one put back by hand afterwards stays.
+  rkcPlankDropped: 'wt.flexplans.rkcPlankDropped',
   activeStep: 'wt.activeStep',
   activeStepKey: 'wt.activeStepKey',
   activeRest: 'wt.activeRest',
@@ -535,6 +538,17 @@ export const storage = {
       }
       if (changed) write(KEYS.flexPlans, stored)
       write(KEYS.sideSwitchRepaired, true)
+    }
+    if (!read<boolean>(KEYS.rkcPlankDropped, false)) {
+      const blocks = stored.pelvic_tilt
+      if (Array.isArray(blocks)) {
+        const without = withoutRkcPlank(blocks)
+        if (without !== blocks) {
+          stored.pelvic_tilt = without
+          write(KEYS.flexPlans, stored)
+        }
+      }
+      write(KEYS.rkcPlankDropped, true)
     }
     const legacy = read<FlexBlock[]>(KEYS.flexPlan, DEFAULT_FLEX_ROUTINE)
     const out = {} as Record<FlexRoutineKey, FlexBlock[]>

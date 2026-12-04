@@ -61,7 +61,7 @@ describe('the routine registry', () => {
     }
   })
 
-  it('ships the pelvic tilt corrective as posted: six moves, the thrust the one that is loaded', () => {
+  it('ships the pelvic tilt corrective as posted but for its plank: five moves, the thrust the one that is loaded', () => {
     const r = FLEX_ROUTINES.pelvic_tilt
     expect(r.weeklyDays).toEqual([{ from: '2026-11-23', days: 4 }])
     const moves = r.blocks.flatMap((b) => b.exercises)
@@ -69,7 +69,6 @@ describe('the routine registry', () => {
       ['lying_pelvic_tilt', 1, 10, false],
       ['standing_pelvic_tilt', 1, 10, false],
       ['hip_thrust', 3, 10, false],
-      ['rkc_plank', 2, 30, false],
       ['lunge_stretch', 2, 30, true],
       // The one departure from the post: a single minute a side.
       ['rectus_femoris_stretch', 1, 60, true],
@@ -88,7 +87,6 @@ describe('a loaded exercise in a routine', () => {
       'flex:lying_pelvic_tilt',
       'flex:standing_pelvic_tilt',
       'core:hip_thrust',
-      'flex:rkc_plank',
       'flex:lunge_stretch',
       'flex:rectus_femoris_stretch',
     ])
@@ -144,17 +142,32 @@ describe('a loaded exercise in a routine', () => {
     })
   })
 
-  it('runs the plank as an open hold, and logs what each one ran to', () => {
-    const planks = steps.filter((s) => s.exKey === 'rkc_plank')
+  it('runs an open hold until it is ended, and logs what each one ran to', () => {
+    // No routine ships one since the RKC plank left the pelvic tilt routine
+    // (2026-12-04); this is that plank as it stood.
+    const withPlank = buildSessionSteps([
+      { label: 'abs', exercises: [{ key: 'rkc_plank', name: 'RKC plank', sets: '2', maxSets: 2, reps: 1, tempo: '', holdSec: 30, openHold: true, restSec: 45 }] },
+    ], { core: false })
+    const planks = withPlank.filter((s) => s.exKey === 'rkc_plank')
     expect(planks.map((s) => s.kind === 'flex' && s.openHold)).toEqual([true, true])
     const [a, b] = planks.map((s) => s.stepKey)
-    expect(heldSets(steps, new Set([a, b]), { [a]: 34, [b]: 29 })).toEqual([
+    expect(heldSets(withPlank, new Set([a, b]), { [a]: 34, [b]: 29 })).toEqual([
       { exercise: 'rkc_plank', sets: [{ reps: 34, weightLbs: null }, { reps: 29, weightLbs: null }] },
     ])
     // One not finished, or with no time on its clock, isn't logged.
-    expect(heldSets(steps, new Set([a]), { [a]: 34, [b]: 29 })[0].sets).toHaveLength(1)
-    expect(heldSets(steps, new Set([a, b]), { [a]: 0 })).toEqual([])
-    expect(steps.filter((s) => s.kind === 'flex' && s.openHold && s.exKey !== 'rkc_plank')).toEqual([])
+    expect(heldSets(withPlank, new Set([a]), { [a]: 34, [b]: 29 })[0].sets).toHaveLength(1)
+    expect(heldSets(withPlank, new Set([a, b]), { [a]: 0 })).toEqual([])
+    expect(planks.map((s) => loggedExerciseOf(s))).toEqual([
+      { key: 'rkc_plank', name: 'RKC plank', unit: 'sec' },
+      { key: 'rkc_plank', name: 'RKC plank', unit: 'sec' },
+    ])
+  })
+
+  it('ships no plank and no open hold in any routine', () => {
+    for (const key of FLEX_ROUTINE_KEYS) {
+      const all = buildSessionSteps(FLEX_ROUTINES[key].blocks, { core: true })
+      expect(all.filter((s) => s.exKey === 'rkc_plank' || (s.kind === 'flex' && s.openHold)), key).toEqual([])
+    }
   })
 
   it('offers past attempts on every set that is logged, in every routine', () => {
@@ -175,7 +188,7 @@ describe('a loaded exercise in a routine', () => {
       for (const h of heldSets(session, all, secs)) expect(withHistory.has(h.exercise), h.exercise).toBe(true)
     }
     expect(steps.map((s) => loggedExerciseOf(s)).filter((l) => l).map((l) => `${l!.key}:${l!.unit}`))
-      .toEqual(['hip_thrust:rep', 'hip_thrust:rep', 'hip_thrust:rep', 'rkc_plank:sec', 'rkc_plank:sec'])
+      .toEqual(['hip_thrust:rep', 'hip_thrust:rep', 'hip_thrust:rep'])
   })
 
   it('is left out of the stretch-only steps', () => {

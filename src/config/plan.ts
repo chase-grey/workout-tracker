@@ -454,10 +454,11 @@ export const HIP_THRUST: PlannedExercise = {
 }
 
 /**
- * The RKC plank the pelvic tilt routine holds (see config/flexRoutines): held as
- * long as it can be, twice, and logged at what the clock read. Like the hip
- * thrust beside it, no training day prescribes it; it's here for a name to chart
- * under and so its rows read as seconds rather than reps.
+ * The RKC plank the pelvic tilt routine held until 2026-12-04 (see
+ * config/flexRoutines): as long as it could be, twice, and logged at what the
+ * clock read. Nothing prescribes it now; it's here so the holds it logged keep a
+ * name to chart under and read as seconds rather than reps, and so it can still
+ * be added to a workout by hand.
  */
 export const RKC_PLANK: PlannedExercise = {
   key: 'rkc_plank',
