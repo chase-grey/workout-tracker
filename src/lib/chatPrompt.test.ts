@@ -58,7 +58,7 @@ const streaks: StreakState = { streak: 7, freezes: 2 }
 const allSkills = { planEdits: true, issues: true }
 
 describe('buildSystemPrompt', () => {
-  const prompt = buildSystemPrompt({ today, plan: PLAN, workouts, bodyWeights, measurements: [], streaks, skills: allSkills })
+  const prompt = buildSystemPrompt({ today, plan: PLAN, heightIn: 70, workouts, bodyWeights, measurements: [], streaks, skills: allSkills })
 
   it('includes the current date', () => {
     expect(prompt).toContain('2026-07-01')
@@ -88,6 +88,7 @@ describe('buildSystemPrompt', () => {
     const withBf = buildSystemPrompt({
       today,
       plan: PLAN,
+      heightIn: 70,
       workouts,
       bodyWeights,
       measurements: [
@@ -107,6 +108,7 @@ describe('buildSystemPrompt', () => {
     const old = buildSystemPrompt({
       today,
       plan: PLAN,
+      heightIn: 70,
       workouts,
       bodyWeights,
       measurements: [{ date: '2025-10-31', bodyFatPct: 11 }],
@@ -133,6 +135,7 @@ describe('buildSystemPrompt', () => {
     const noBf = buildSystemPrompt({
       today,
       plan: PLAN,
+      heightIn: 70,
       workouts,
       bodyWeights,
       measurements: [{ date: '2026-06-10', bodyFatPct: 14.2 }],
@@ -188,6 +191,7 @@ describe('buildSystemPrompt', () => {
     const flagged = buildSystemPrompt({
       today,
       plan: PLAN,
+      heightIn: 70,
       workouts: workouts.map((w) =>
         w.exercise === 'incline_bench' ? { ...w, notes: 'discomfort: shoulder' } : w,
       ),
@@ -215,7 +219,7 @@ describe('buildSystemPrompt', () => {
 // goal became two invented stretches in the first place.
 describe('buildSystemPrompt with a tool set switched off', () => {
   const build = (skills: { planEdits: boolean; issues: boolean }) =>
-    buildSystemPrompt({ today, plan: PLAN, workouts, bodyWeights, measurements: [], streaks, skills })
+    buildSystemPrompt({ today, plan: PLAN, heightIn: 70, workouts, bodyWeights, measurements: [], streaks, skills })
 
   it('drops the plan tools and points at the button that brings them back', () => {
     const p = build({ planEdits: false, issues: true })
@@ -385,12 +389,26 @@ describe('buildSystemPrompt for someone other than the owner', () => {
 
 describe('buildSystemPrompt for the owner', () => {
   it('keeps the owner-only lines with no profile, and no about-person block', () => {
-    const p = buildSystemPrompt({ today, plan: PLAN, workouts, bodyWeights, measurements: [], streaks, skills: allSkills })
+    const p = buildSystemPrompt({ today, plan: PLAN, heightIn: 70, workouts, bodyWeights, measurements: [], streaks, skills: allSkills })
     expect(p).toContain('heaviest dumbbell')
     expect(p).toContain('cable pulldown machine')
     expect(p).toContain('incline weighted sit-up')
     expect(p).toContain('hitting 2 workouts + 2 stretch sessions + calories 6/7 at')
     expect(p).not.toContain('## About this person')
     expect(p).not.toContain('ask about their goals')
+  })
+})
+
+// Chase, 2026-12-04: the coach said it had no height to go on. The owner's
+// prompt skipped the block that carries it.
+describe("the owner’s height", () => {
+  const base = { today, plan: PLAN, workouts, bodyWeights, measurements: [], streaks, skills: allSkills }
+
+  it('is said on a device with no profile', () => {
+    expect(buildSystemPrompt({ ...base, heightIn: 70 })).toContain(`## Body\n5'10" tall`)
+  })
+
+  it('is left out when it was never set', () => {
+    expect(buildSystemPrompt({ ...base, heightIn: undefined })).not.toContain('## Body\n')
   })
 })

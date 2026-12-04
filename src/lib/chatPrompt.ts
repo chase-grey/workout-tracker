@@ -360,6 +360,16 @@ function renderAboutPerson(profile: Profile, today: Date, heightIn: number | und
 }
 
 /**
+ * The owner's own body facts. What "about this person" tells the coach of anyone else is said for him
+ * by the plan and the logs, but nothing else carries how tall he is, and the
+ * coach told him it had no height to go on (2026-12-04).
+ */
+function renderOwnerBody(profile: Profile | null | undefined, today: Date, heightIn: number | undefined): string[] {
+  const body = bodyFacts(profile, today, heightIn)
+  return body.length > 0 ? [`## Body`, body.join(', '), ``] : []
+}
+
+/**
  * The weekly goals that are on, said the way the streak line says them. A goal
  * of 0 means that pillar is off, so it isn't mentioned at all.
  */
@@ -412,7 +422,8 @@ export function buildSystemPrompt(input: {
   cardio?: CardioEntry[]
   /** The cardio goal and its plan, when one is being followed (see lib/cardioPlan). */
   cardioPlan?: CardioPlan
-  heightIn?: number
+  /** Settings' height in inches. Required, so no caller can leave it out; undefined when never set. */
+  heightIn: number | undefined
   /** The rules as the person has set them (see lib/planRules); absent, they are as shipped. */
   planRules?: StoredRules
 }): string {
@@ -464,7 +475,9 @@ export function buildSystemPrompt(input: {
     ...newcomer,
     `Current date: ${todayISO}`,
     ``,
-    ...(owner || !profile ? [] : [...renderAboutPerson(profile, today, input.heightIn), ``]),
+    ...(owner || !profile
+      ? renderOwnerBody(profile, today, input.heightIn)
+      : [...renderAboutPerson(profile, today, input.heightIn), ``]),
     ...(strengthOn
       ? [
           `## Workout plan`,

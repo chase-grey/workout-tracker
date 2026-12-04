@@ -81,10 +81,10 @@ function planLines(plan: Plan, withNames: boolean): string[] {
 function meLine(input: CompanionPromptInput): string {
   const { profile, today } = input
   const facts: string[] = []
-  if (profile) {
-    const body = bodyFacts(profile, today, input.heightIn)
-    if (body.length) facts.push(body.join(', '))
-    if (hasPillar(profile, 'strength') && profile.strength) facts.push(`lifts ${strengthFacts(profile.strength)}`)
+  const body = bodyFacts(profile, today, input.heightIn)
+  if (body.length) facts.push(body.join(', '))
+  if (profile && hasPillar(profile, 'strength') && profile.strength) {
+    facts.push(`lifts ${strengthFacts(profile.strength)}`)
   }
   if (input.weeklyWorkouts != null) facts.push(`weekly goal ${input.weeklyWorkouts} workouts`)
   return `ME: ${facts.join('; ') || 'no profile details'}.`

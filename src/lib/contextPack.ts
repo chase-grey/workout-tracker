@@ -12,14 +12,20 @@ import { cardioMinutesByWeek, cardioLine, type CardioEntry } from './cardio'
 import { parseISODate, toISODate, weekStartISO } from './dates'
 import { ACTIVITY_LABELS, EQUIPMENT_LABELS, SEX_LABELS, ageOf, type Profile, type StrengthSetup } from './profile'
 
-/** Sex, age, height and activity, as many as are known: "female, 34 years old, 5'6\" tall". */
-export function bodyFacts(profile: Profile, today: Date, heightIn: number | undefined): string[] {
+/**
+ * Sex, age, height and activity, as many as are known: "female, 34 years old, 5'6\" tall".
+ *
+ * Height is a setting of the device's rather than part of the profile, so it
+ * is said with no profile at all: the owner's first devices have none, and for
+ * months no prompt told a coach how tall he was (Chase, 2026-12-04).
+ */
+export function bodyFacts(profile: Profile | null | undefined, today: Date, heightIn: number | undefined): string[] {
   const body: string[] = []
-  if (profile.sex) body.push(SEX_LABELS[profile.sex])
-  const age = ageOf(profile, today)
+  if (profile?.sex) body.push(SEX_LABELS[profile.sex])
+  const age = profile ? ageOf(profile, today) : null
   if (age != null) body.push(`${age} years old`)
   if (heightIn) body.push(`${Math.floor(heightIn / 12)}'${Math.round(heightIn % 12)}" tall`)
-  if (profile.activity) body.push(`active ${ACTIVITY_LABELS[profile.activity]} days a week`)
+  if (profile?.activity) body.push(`active ${ACTIVITY_LABELS[profile.activity]} days a week`)
   return body
 }
 
