@@ -264,7 +264,11 @@ function announceReload() {
 }
 
 /**
- * The Settings button. With a newer build already waiting it restarts onto the
+ * The Settings button. Asking for updates when there is one starts the update:
+ * every way a tap can meet a newer build ends in the reload, never in a
+ * button that now reads "update ready" and wants a second tap.
+ *
+ * With a newer build already waiting it restarts onto the
  * newest there is (see settleOnNewest). Otherwise it asks the server: a newer
  * build is pulled in and the page reloads onto it; nothing newer, or no answer,
  * stays put and says so — a reload that changes nothing is only a flash and a
@@ -336,9 +340,14 @@ export function watchForUpdates() {
   }
   sw.addEventListener('controllerchange', () => {
     if (!wasControlled) return
-    // "Latest" was true when it was said; it is not once a build is ready.
-    set({ ready: true, ...(state.toast?.text === LATEST ? { toast: null } : {}) })
-    void reloadIfQuiet()
+    // A build that lands while "latest" is still on screen is the answer to the
+    // tap that asked: take the toast back and start the update, as the button
+    // would have had it arrived a moment sooner. Asking is never met with
+    // "update ready" and a second tap.
+    const justAsked = state.toast?.text === LATEST
+    set({ ready: true, ...(justAsked ? { toast: null } : {}) })
+    if (justAsked) void checkForUpdate()
+    else void reloadIfQuiet()
   })
   const check = () => {
     if (state.ready) return

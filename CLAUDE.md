@@ -595,6 +595,16 @@ step of its own to take back first passes `onBack` (past chats). In a desktop
 window a sheet is a dialog and the bar is not drawn. `sheets.test.ts` fails on
 a sheet without one.
 
+## Check for updates
+
+Asking for updates when there is one starts the update. Every way a tap on
+`check for updates` can meet a newer build (already waiting, found by the
+check, arriving while the check is out, or landing while the "latest" toast is
+still up) ends in the reload onto it. `update ready · restart` is only for a
+build that arrived on its own while the app was in use. "Latest" and "update
+ready" are never on screen together. The whole pattern is
+`~/.claude/patterns/app-update.md`.
+
 ## UI copy
 
 No explanatory subtext, hint captions, or "how to use this" sentences under
