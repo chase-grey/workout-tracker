@@ -6,6 +6,7 @@ import { loadCoachSwitches, saveCoachSwitches } from '../../lib/coachSwitches'
 import { keepChat, loadChats } from '../../lib/coachChats'
 import { threadLapsed, threadToResume, turnsToSend } from '../../lib/coachThread'
 import { followEnd } from '../../lib/stickToEnd'
+import { coachData, coachDataKinds, type CoachDataKind } from '../../lib/coachData'
 import { v4 as uuid } from 'uuid'
 import { PastChats } from './PastChats'
 import { coachFeedbackMessage } from '../../lib/coachFeedback'
@@ -285,6 +286,29 @@ const FLAG_DISCOMFORT_TOOL: Tool = {
   },
 }
 
+/** The read tool, offering the logs this person keeps (see lib/coachData). */
+const getDataTool = (kinds: CoachDataKind[]): Tool => ({
+  type: 'function',
+  function: {
+    name: 'get_data',
+    description:
+      'Read anything the user has logged in the app, over any dates. What each kind holds is listed in your instructions. ' +
+      'The conversation starts with only the last 90 days of lifting, weigh-ins and body fat, so call this before ' +
+      'answering anything that turns on another log, or on dates further back. ' +
+      'Never tell the user you do not have something they log without calling this first. ' +
+      'It only reads: nothing is changed and nothing needs approving.',
+    parameters: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string', enum: kinds, description: 'which log to read' },
+        from: { type: 'string', description: 'first date wanted, YYYY-MM-DD; omit for the start' },
+        to: { type: 'string', description: 'last date wanted, YYYY-MM-DD; omit for today' },
+      },
+      required: ['kind'],
+    },
+  },
+})
+
 const REPORT_ISSUE_TOOL: Tool = {
   type: 'function',
   function: {
@@ -496,6 +520,10 @@ export function ChatTab({
     workouts,
     bodyWeights,
     measurements,
+    calorieEntries,
+    flexEntries,
+    durations,
+    streakHistory,
     streaks,
     settings,
     updateSettings,
@@ -763,6 +791,8 @@ export function ChatTab({
     const tools: Tool[] = [
       ...(skills.planEdits ? [UPDATE_PLAN_TOOL, UPDATE_FLEX_TOOL, UPDATE_RULES_TOOL] : []),
       FLAG_DISCOMFORT_TOOL,
+      // Always there: reading what was logged is never something to switch off.
+      getDataTool(coachDataKinds(settings.profile)),
       ...(skills.issues ? [owner ? REPORT_ISSUE_TOOL : SEND_FEEDBACK_TOOL] : []),
     ]
 
@@ -773,7 +803,8 @@ export function ChatTab({
     const show = () => setTurns([...base, ...newTurns])
     try {
       // Tool loop: let the model call a tool, apply it, feed results back.
-      for (let i = 0; i < 4; i++) {
+      // Room for a few lookups before the answer, on top of an edit and its reply.
+      for (let i = 0; i < 6; i++) {
         const turn = await coachTurn(settings, messages, { tools, onText: setPending })
         messages.push(turn.message)
 
@@ -889,6 +920,23 @@ export function ChatTab({
                   note: 'Nothing has been saved. The user must tap approve. Tell them what you proposed and that it is waiting on them.',
                 })
               }
+            } else if (call.name === 'get_data') {
+              const parsed = JSON.parse(call.arguments) as { kind: string; from?: string; to?: string }
+              resultMsg = coachData(parsed.kind, parsed, {
+                workouts,
+                bodyWeights,
+                measurements,
+                calorieEntries,
+                flexEntries,
+                cardioEntries,
+                durations,
+                streakHistory,
+                lockedGoals: settings.lockedGoals,
+              })
+              // Said in the thread, so an answer's numbers can be seen to have been read.
+              const what = String(parsed.kind).replace(/_/g, ' ')
+              const span = parsed.from || parsed.to ? `, ${parsed.from ?? 'the start'} to ${parsed.to ?? 'today'}` : ''
+              newTurns.push({ role: 'system', content: `read your ${what}${span}` })
             } else if (call.name === 'report_issue' || call.name === 'send_feedback') {
               const parsed = JSON.parse(call.arguments) as {
                 title: string

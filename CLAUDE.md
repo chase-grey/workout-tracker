@@ -506,6 +506,19 @@ dropped, each load with its navigation type, each hide and show, every one
 stamped with `history.length` and the entry's guard id. Anything new that
 touches `history` should `note()` what it did.
 
+**The back guard is never pushed before the page is touched**
+(`lib/backGuardMove`, 2026-12-04). A browser's back skips history entries the
+user never interacted with, and the entry a guard sits on has to be one back
+will land on. Pushed at load, as it was, the guard sat on an untouched entry:
+on a fresh launch the gesture found nothing to go back to and Firefox left the
+installed app on a grey page. It only ever worked after a reload, when an
+older, touched entry happened to be underneath, which is why every earlier fix
+looked right when it was tried: every `back` in the phone's trails follows a
+`reload` load, none a `navigate`. So when back is reported broken, read the
+trail for which kind of load came before the press, and never push a history
+entry from code that runs without a touch. Not seen on the phone: a `back`
+after a `navigate` load in a later trail is the proof it holds.
+
 ## When the keyboard and the composer fall out of step
 
 The coach's composer rides the keyboard by one of three routes
@@ -654,10 +667,17 @@ There is no switch for what the coach is given of the conversation
 - **Of a long thread only the newest 24,000 characters are sent**, whole turns
   at a time; the screen keeps all of it. The app's own notes and answers that
   were errors are never sent.
-- **The coach reads body fat as well as weight** (`measurements`, a required
-  field of `buildSystemPrompt`, so no caller can leave it out). It was logged
-  for months and never passed (issue #57). Calories eaten and the stretch
-  log are still not passed; whether they should be is Chase's call.
+- **The coach can read anything that is logged** (Chase, same day: "the
+  coach should have the tools to go get any data on the app"). Its prompt
+  carries the last 90 days of lifting, weigh-ins and body fat (`measurements`
+  is a required field of `buildSystemPrompt`; it was logged for months and
+  never passed, issue #57). Everything else, and anything older, is a row of
+  `COACH_DATA` (`lib/coachData.ts`) read with the `get_data` tool over any
+  dates: calories and macros, the stretch log and its angles, cardio, session
+  lengths, each week against its goals, committed goals. The tool is always
+  offered, only reads, and leaves a `read your …` note in the thread. A new
+  log the app stores joins `COACH_DATA`; `coachData.test.ts` reads
+  `services/storage.ts` and fails on one that has not.
 - **The thread follows its own end until you scroll up**, and takes up again
   when you come back down (`lib/stickToEnd`). Nothing but a message you send
   moves a thread you are reading: not the answer arriving, the keyboard, or a

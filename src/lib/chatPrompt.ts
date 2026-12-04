@@ -20,6 +20,7 @@ import { describeCardioPlan, planActive, type CardioPlan } from './cardioPlan'
 import type { StoredRules } from './planRules'
 import { renderRules } from './ruleTools'
 import { bodyFatSeries, type MeasurementEntry } from './bodyComp'
+import { describeCoachData } from './coachData'
 
 /** Format one set as "weightxreps" (e.g. "135x8"), or "BWxreps" when weight is blank. */
 function formatSet(row: WorkoutRow): string {
@@ -218,7 +219,7 @@ function andList(items: string[]): string {
  * still on its belt, so a request it can no longer serve has to come back as
  * "that button is off", never as a near-miss from another tool.
  */
-function renderTools(skills: CoachSkills, owner: boolean): string[] {
+function renderTools(skills: CoachSkills, owner: boolean, profile: Profile | null | undefined): string[] {
   const uses: string[] = []
   if (skills.planEdits) {
     uses.push(
@@ -227,7 +228,10 @@ function renderTools(skills: CoachSkills, owner: boolean): string[] {
       'update_rules to change the rules the app applies when it picks a workout and decides what is in it',
     )
   }
-  uses.push('flag_discomfort to note that a joint felt off during a logged exercise')
+  uses.push(
+    'flag_discomfort to note that a joint felt off during a logged exercise',
+    'get_data to read anything the user has logged that is not already below',
+  )
   const report = reportToolName(owner)
   if (skills.issues) {
     uses.push(
@@ -276,6 +280,13 @@ function renderTools(skills: CoachSkills, owner: boolean): string[] {
       ``,
     )
   }
+
+  lines.push(
+    'What is below is only the last 90 days of lifting, weigh-ins and body fat. Everything else the user logs, and anything older, is one get_data call away:',
+    ...describeCoachData(profile),
+    'Call it before answering a question that turns on any of these, as many times as the answer needs, and never say you do not have something on this list.',
+    ``,
+  )
 
   const proposing = [
     ...(skills.planEdits ? ['update_plan', 'update_flex_routine', 'update_rules'] : []),
@@ -449,7 +460,7 @@ export function buildSystemPrompt(input: {
     ``,
     'Your replies are rendered as Markdown on a phone, so short bullet lists, bold, and inline code all display properly. Keep the formatting light: no heading above a two-line answer. A table displays properly too, so use one when the answer compares several things across the same few figures; keep it to four columns or fewer, with short cells, because the screen is narrow.',
     ``,
-    ...renderTools(skills, owner),
+    ...renderTools(skills, owner, profile),
     ...newcomer,
     `Current date: ${todayISO}`,
     ``,
