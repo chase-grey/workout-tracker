@@ -161,6 +161,25 @@ describe('mergeCaloriesByDate', () => {
       { date: '2026-07-09', calories: 2200 },
     ])
   })
+
+  it('a date written while the fetch was out keeps its tap, even when the server would win (#68)', () => {
+    // +500 landed, the refresh read the sheet, a second +500 landed and left the
+    // outbox empty before the answer came back holding only the first.
+    const local: CalorieEntry[] = [
+      { date: '2026-12-05', calories: 1000 },
+      { date: '2026-12-04', calories: 3000 },
+    ]
+    const server: CalorieEntry[] = [
+      { date: '2026-12-05', calories: 500 },
+      { date: '2026-12-04', calories: 3200 }, // edited in the sheet: still wins
+    ]
+    expect(
+      mergeCaloriesByDate(local, server, { serverWins: true, keepLocal: new Set(['2026-12-05']) }),
+    ).toEqual([
+      { date: '2026-12-04', calories: 3200 },
+      { date: '2026-12-05', calories: 1000 },
+    ])
+  })
 })
 
 describe('lastLoggedAt', () => {

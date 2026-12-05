@@ -421,11 +421,17 @@ export function setDayTotal(
  * a cache that recorded a wrong total once would keep it forever, with no fetch
  * able to correct it. Used to heal the caches written while the sheet was
  * returning per-tap rows — see {@link latestByDate}.
+ *
+ * `keepLocal` names dates the server can't win even then: ones this device
+ * wrote while the fetch was out, or still had waiting to go when it left. The
+ * fetch may have read the sheet before that write landed, and an outbox empty
+ * by the time it answers says nothing about what it read. A +500 tapped twice,
+ * the second while a refresh was out, came back as one (issue #68).
  */
 export function mergeCaloriesByDate(
   local: CalorieEntry[],
   server: CalorieEntry[],
-  opts: { serverWins?: boolean } = {},
+  opts: { serverWins?: boolean; keepLocal?: ReadonlySet<string> } = {},
 ): CalorieEntry[] {
   const localTotals = dayTotals(local)
   // Last-wins, not summed: a fetch can carry several rows for one date, and
@@ -434,7 +440,8 @@ export function mergeCaloriesByDate(
   const dates = new Set<string>([...localTotals.keys(), ...serverTotals.keys()])
   const out: CalorieEntry[] = []
   for (const date of dates) {
-    const preferServer = opts.serverWins && serverTotals.has(date)
+    const preferServer =
+      opts.serverWins && serverTotals.has(date) && !(localTotals.has(date) && opts.keepLocal?.has(date))
     const total = !preferServer && localTotals.has(date) ? localTotals.get(date)! : serverTotals.get(date)!
     const localAt = lastLog(local, date)
     const serverAt = lastLog(server, date)

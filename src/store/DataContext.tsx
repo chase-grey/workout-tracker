@@ -362,6 +362,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setCalorieEntries(e)
     storage.saveCalories(e)
   }, [])
+  // The dates of the calorie taps made since this loaded, oldest first, so a
+  // refresh can tell which dates were written while its fetch was out.
+  const calorieTaps = useRef<string[]>([])
   const measurementRevision = useRef(0)
   const persistMeasurements = useCallback((e: MeasurementEntry[]) => {
     measurementRevision.current += 1
@@ -520,6 +523,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       /* ignore */
     }
     try {
+      // Taken before the request leaves: a write still queued now, or a tap made
+      // while it is out, may not be in what the sheet answers with.
+      const tapsAtFetch = calorieTaps.current.length
+      const pendingAtFetch = storage.loadQueue().flatMap((w) => (w.type === 'calorie' ? [w.entry.date] : []))
       const c = await api.fetchCalories()
       // Merge rather than replace: this device's local total wins for any date
       // it already has, so a fetch can't clobber optimistic taps (including a
@@ -534,14 +541,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
       //
       // The server also wins whenever the outbox is empty: everything this
       // device logged has been accepted, so any difference left is an edit made
-      // to the sheet directly, and local-wins would hide it forever. Checked
-      // after the fetch resolves, so a tap made mid-request still holds (its
-      // write is sitting in the queue at this moment).
+      // to the sheet directly, and local-wins would hide it forever. Except for
+      // the dates written around the request: a tap made mid-request can land
+      // and leave the outbox before the answer comes, an answer read before it
+      // landed, and the server winning there undid the tap (issue #68).
       if (Array.isArray(c)) {
         const repaired = storage.caloriesRepaired()
         const settled = storage.loadQueue().length === 0
+        const keepLocal = new Set([...pendingAtFetch, ...calorieTaps.current.slice(tapsAtFetch)])
         persistCalories(
-          mergeCaloriesByDate(storage.loadCalories(), c, { serverWins: !repaired || settled }),
+          mergeCaloriesByDate(storage.loadCalories(), c, { serverWins: !repaired || settled, keepLocal }),
         )
         if (!repaired) storage.markCaloriesRepaired()
       }
@@ -924,6 +933,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         ...newMacros,
         ...(loggedAt && { loggedAt, helpings, ...(helping != null && { lastAmount: helping }) }),
       }
+      calorieTaps.current.push(day)
       persistCalories(nextCals)
       // Write-ahead: the outbox entry is on disk before the network is touched,
       // so a tap interrupted mid-POST — the phone sleeping, the PWA going to the
