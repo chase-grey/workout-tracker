@@ -143,7 +143,16 @@ is not asking.
   clock, and a rest hands-free rolled out (`lib/settleIn.holdsOnReady`). The
   tap that ends a set is not such a tap: it says the set is over, not that
   you're in position for the next.
-- **A set on a clock never starts on a tap** (same day). The hand that tapped
+- **A skip is not that tap** (Chase, 2026-12-08, after skipping rolling feet
+  started the floss on its own). Skipping an exercise or a set from the
+  checklist says what you are not doing, not that you are in position for what
+  comes next, so the exercise it lands on asks what it would have asked. That
+  holds when the skip leaves it first in the routine: only the routine's real
+  opening is answered by the preview. The count is one per set (`GetReady` is
+  keyed by the step), so a skip or a jump under a count already running starts
+  it again for the set landed on. `npm run shots -- session skip` skips
+  rolling feet mid-count and notes a floss that did not wait.
+- **A set on a clock never starts on a tap** (2026-11-25). The hand that tapped
   has to get back under you, so a tap that leads into a hold, an open hold or
   a paced set starts the five-second count, and the count starts the set
   (`settleInTapStartsCount`; hands-free too). In the lift workout the same

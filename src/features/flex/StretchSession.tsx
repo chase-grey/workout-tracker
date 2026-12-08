@@ -861,6 +861,10 @@ export function StretchSession({
   // The set on screen is the first of its exercise — where hands-free waits for
   // your tap before going on (see lib/fastMode's startsNewExercise).
   const intoNewExercise = startsNewExercise(prevStep?.exKey, step.exKey, exerciseStarted(step, done))
+  // The same crossing with nothing in front of it: an exercise left at the head
+  // of the routine by a skip. The routine's real opening is answered by the
+  // preview's tap before this is ever read.
+  const atUnstartedHead = prevStep == null && !exerciseStarted(step, done)
 
   // Route a captured angle into the right field. The shot fixes cold vs warm;
   // which pose it lands in follows the angles the camera actually returned, so
@@ -1465,13 +1469,18 @@ export function StretchSession({
           first core set; skipped inside the core block, which rests instead. */}
       {started && preparing && photos == null && (readyOverrideSec ?? getReadySec) > 0 && (
         <GetReady
+          // One count per set it leads into. A skip or a checklist jump can change
+          // the set under a count already on screen, and the count kept running:
+          // the seconds left for the stretch you skipped, and no "ready?" for the
+          // one you landed on.
+          key={`ready:${step.stepKey}`}
           seconds={readyOverrideSec ?? getReadySec}
           // The same top of the screen the set behind it has, exactly as rest
           // does — the bar, the stretch coming and the session's controls all
           // stay put and stay tappable while you settle into position.
           header={topBar}
           // Asked only of someone who hasn't just tapped to get here.
-          untilTap={holdsOnReady(step, prevStep, routine, { tappedIn, handsFreeNewExercise: fast && intoNewExercise })}
+          untilTap={holdsOnReady(step, prevStep, routine, { tappedIn, handsFreeNewExercise: fast && (intoNewExercise || atUnstartedHead) })}
           // The tap off "ready?" is made with a hand that still has to get back
           // into the pose, so for a set on a clock it starts the count, and the
           // count starts the set. A typed-in set's tap puts its card up.

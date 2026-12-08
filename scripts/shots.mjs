@@ -918,6 +918,7 @@ const APP_FLOWS = [
         `session/${routineId(r)}-get-ready`,
         `session/${routineId(r)}-set`,
       ]),
+      'session/head-to-toe-skip-into-floss',
       'session/pelvic-tilt-into-thrust',
       'session/pelvic-tilt-thrust',
       'session/pelvic-tilt-thrust-history',
@@ -1230,6 +1231,36 @@ const APP_FLOWS = [
           await take('session/stretch-how-to')
         } else note('session: no ? beside the stretch')
       }
+      // Rolling feet skipped from the checklist while its own count is still up.
+      // The floss is then the head of the routine, and the skip was not a tap
+      // that said the strap is in hand: it holds on "ready?" (see lib/settleIn).
+      await reload()
+      if (await page.eval(pressJs('head to toe'))) {
+        await sleep(1500)
+        for (let i = 0; i < 6 && !(await page.eval(pressJs('Begin', false))); i++) {
+          if (!(await page.eval(pressJs('skip all'))) && !(await page.eval(pressJs('skip')))) break
+          await sleep(700)
+        }
+        await sleep(1200)
+        const listed = await page.eval(pressContainingJs('View checklist'))
+        await sleep(700)
+        if (listed && (await page.eval(pressJs('skip rolling feet')))) {
+          await sleep(500)
+          await page.eval(`(document.querySelector('.fixed.inset-0.z-60')?.click(), true)`)
+          await sleep(1000)
+          const landed = await page.eval(overlayJs)
+          if (!/floss/i.test(landed)) note(`session: skipping rolling feet landed on "${landed}", not the floss`)
+          if (!landed.endsWith('|ready?')) note(`session: the count for rolling feet ran on over the floss (${landed})`)
+          // Longer than any count, so one that ran out shows as the glides.
+          await sleep(6500)
+          const waited = await page.eval(overlayJs)
+          if (!waited.endsWith('|ready?')) note(`session: the floss started without "ready?" after rolling feet was skipped (${waited || 'nothing over it'})`)
+          await take('session/head-to-toe-skip-into-floss')
+          await page.eval(tapOverlayJs)
+          await sleep(700)
+          if (!/|[1-5]$/.test(await page.eval(overlayJs))) note('session: the tap off "ready?" did not start a count before the floss')
+        } else note('session: no checklist, or no "skip rolling feet" on it')
+      } else note('session: no "head to toe" tile to skip rolling feet from')
     },
   },
 ]

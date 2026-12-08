@@ -48,13 +48,15 @@ describe('settleInWaitsForTap', () => {
     const tilt = buildSessionSteps(FLEX_ROUTINES.pelvic_tilt.blocks, { core: false })
     const waiting = tilt.filter((step, index) => settleInWaitsForTap(step, tilt[index - 1], 'pelvic_tilt'))
     expect(waiting.map((step) => step.exKey)).toEqual([
+      // Asked of the head of the routine only when a skip put it there.
+      'lying_pelvic_tilt',
       'standing_pelvic_tilt',
       'hip_thrust',
       'lunge_stretch',
       'rectus_femoris_stretch',
     ])
     // The first exercise opens on the routine's preview, which is its own tap.
-    expect(settleInWaitsForTap(tilt[0], undefined, 'pelvic_tilt')).toBe(false)
+    expect(holdsOnReady(tilt[0], undefined, 'pelvic_tilt', { tappedIn: true, handsFreeNewExercise: false })).toBe(false)
     // The thrust asks once, on the way in. Its later sets come off a rest.
     expect(tilt.filter((step) => step.exKey === 'hip_thrust').length).toBeGreaterThan(1)
     // The tap off "ready?" starts the count for everything that runs on a clock,
@@ -66,6 +68,39 @@ describe('settleInWaitsForTap', () => {
     const waiting = steps.filter((step, index) => settleInWaitsForTap(step, steps[index - 1], 'head_to_toe'))
     expect(waiting.map((step) => step.exKey)).toEqual(['sciatic_floss'])
     expect(settleInTapStartsCount(waiting[0])).toBe(true)
+  })
+})
+
+describe('an exercise skipped off the front of the routine', () => {
+  const all = buildSessionSteps(FLEX_ROUTINES.head_to_toe.blocks)
+
+  it('leaves the floss asking "ready?" when rolling feet is skipped and it becomes the first stretch', () => {
+    expect(all[0].exKey).toBe('rolling_feet')
+    const left = all.filter((step) => step.exKey !== 'rolling_feet')
+    expect(left[0].exKey).toBe('sciatic_floss')
+    // The skip is not the tap that says the strap is in hand.
+    expect(holdsOnReady(left[0], undefined, 'head_to_toe', { tappedIn: false, handsFreeNewExercise: false })).toBe(true)
+    expect(settleInTapStartsCount(left[0])).toBe(true)
+    // Its other leg and later sets still count in.
+    left
+      .filter((step) => step.exKey === 'sciatic_floss')
+      .slice(1)
+      .forEach((step) => {
+        const prev = left[left.indexOf(step) - 1]
+        expect(holdsOnReady(step, prev, 'head_to_toe', { tappedIn: false, handsFreeNewExercise: false })).toBe(false)
+      })
+  })
+
+  it('asks at whichever pelvic tilt exercise is left at the front', () => {
+    const tilt = buildSessionSteps(FLEX_ROUTINES.pelvic_tilt.blocks, { core: false })
+    const left = tilt.filter((step) => step.exKey !== tilt[0].exKey)
+    expect(holdsOnReady(left[0], undefined, 'pelvic_tilt', { tappedIn: false, handsFreeNewExercise: false })).toBe(true)
+  })
+
+  it('still counts in a routine that never waits', () => {
+    const side = buildSessionSteps(FLEX_ROUTINES.side_split.blocks)
+    const left = side.filter((step) => step.exKey !== side[0].exKey)
+    expect(holdsOnReady(left[0], undefined, 'side_split', { tappedIn: false, handsFreeNewExercise: false })).toBe(false)
   })
 })
 

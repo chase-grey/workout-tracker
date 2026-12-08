@@ -31,9 +31,15 @@ export function settleInSec(step: SessionStep, _prev?: SessionStep): number {
  * Head to toe asks only on the way into the sciatic floss. Coming off the
  * rolling-feet holds means putting the ball away and finding the strap, and a
  * five-second count ran out and started the glides partway through that.
+ *
+ * An exercise with nothing in front of it waits too. The routine's own opening
+ * never gets here unanswered, since the preview's tap is the answer (see
+ * {@link holdsOnReady}'s `tappedIn`). What does is an exercise that became the
+ * first one because everything ahead of it was skipped: skip rolling feet and
+ * the floss is the head of the routine, and the strap is no nearer to hand.
  */
 export function settleInWaitsForTap(step: SessionStep, prev?: SessionStep, routine?: FlexRoutineKey): boolean {
-  if (prev == null || prev.exKey === step.exKey) return false
+  if (prev?.exKey === step.exKey) return false
   return routine === 'pelvic_tilt' || (step.kind === 'flex' && step.exKey === 'sciatic_floss')
 }
 
