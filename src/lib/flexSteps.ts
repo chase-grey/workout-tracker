@@ -56,6 +56,35 @@ export function withoutRkcPlank(plan: FlexBlock[]): FlexBlock[] {
     .filter((block) => block.exercises.length > 0)
 }
 
+/**
+ * What the two hip flexor stretches of the pelvic tilt routine shipped as before
+ * 2026-12-09, as [sets, seconds]: two half-minutes a side as posted, and the
+ * rectus femoris stretch's single minute after it.
+ */
+const SHIPPED_HIP_FLEXOR_HOLDS: Record<string, [number, number][]> = {
+  lunge_stretch: [[2, 30]],
+  rectus_femoris_stretch: [[2, 30], [1, 60]],
+}
+
+/** What both are held for now: one set a side. */
+export const HIP_FLEXOR_HOLD_SEC = 90
+
+/**
+ * A saved pelvic tilt routine with its two hip flexor stretches moved to one
+ * ninety-second hold a side, where they still stand as they shipped. A routine
+ * saved on a device is a copy of the shipped one, so lengthening the default
+ * doesn't reach it. Any other sets or seconds are someone's own and stay.
+ */
+export function withLongHipFlexorHolds(plan: FlexBlock[]): FlexBlock[] {
+  const stale = (ex: FlexExercise) =>
+    SHIPPED_HIP_FLEXOR_HOLDS[ex.key]?.some(([sets, sec]) => ex.maxSets === sets && ex.sets === String(sets) && ex.holdSec === sec)
+  if (!plan.some((block) => block.exercises.some(stale))) return plan
+  return plan.map((block) => ({
+    ...block,
+    exercises: block.exercises.map((ex) => (stale(ex) ? { ...ex, sets: '1', maxSets: 1, holdSec: HIP_FLEXOR_HOLD_SEC } : ex)),
+  }))
+}
+
 /** The routine with one exercise's side switch set, held to whole seconds in range. */
 export function withSideSwitchSec(plan: FlexBlock[], exKey: string, sec: number): FlexBlock[] {
   const sideSwitchSec = Math.min(SIDE_SWITCH_MAX_SEC, Math.max(SIDE_SWITCH_MIN_SEC, Math.round(sec)))

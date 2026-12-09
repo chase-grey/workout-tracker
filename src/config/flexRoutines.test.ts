@@ -69,9 +69,9 @@ describe('the routine registry', () => {
       ['lying_pelvic_tilt', 1, 10, false],
       ['standing_pelvic_tilt', 1, 10, false],
       ['hip_thrust', 3, 10, false],
-      ['lunge_stretch', 2, 30, true],
-      // The one departure from the post: a single minute a side.
-      ['rectus_femoris_stretch', 1, 60, true],
+      // The one departure from the post: a single ninety seconds a side for each.
+      ['lunge_stretch', 1, 90, true],
+      ['rectus_femoris_stretch', 1, 90, true],
     ])
     expect(moves.filter((e) => e.load).map((e) => e.key)).toEqual(['hip_thrust'])
     expect(r.coldShots).toEqual(['pelvic-tilt'])

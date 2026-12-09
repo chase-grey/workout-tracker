@@ -12,7 +12,7 @@ import type { ProviderId } from '../lib/aiProvider'
 import type { TrackedIssue } from './issues'
 import { normalizeQueue, type QueuedWrite } from '../lib/outbox'
 import { withMatSitups } from '../lib/stretchCore'
-import { withoutMistakenSideSwitches, withoutRkcPlank } from '../lib/flexSteps'
+import { withLongHipFlexorHolds, withoutMistakenSideSwitches, withoutRkcPlank } from '../lib/flexSteps'
 import { withRenamedKeys } from '../lib/renamedKeys'
 import type { RestTally } from '../lib/rest'
 import type { SetClock } from '../lib/setClock'
@@ -68,6 +68,10 @@ const KEYS = {
   // Set once the RKC plank has been taken out of a saved pelvic tilt routine
   // (see flexSteps.withoutRkcPlank), so one put back by hand afterwards stays.
   rkcPlankDropped: 'wt.flexplans.rkcPlankDropped',
+  // Set once a saved pelvic tilt routine has had its hip flexor stretches moved
+  // to one long hold a side (see flexSteps.withLongHipFlexorHolds), so one set
+  // back by hand afterwards stays.
+  hipFlexorHoldsLengthened: 'wt.flexplans.hipFlexorHoldsLengthened',
   activeStep: 'wt.activeStep',
   activeStepKey: 'wt.activeStepKey',
   activeRest: 'wt.activeRest',
@@ -549,6 +553,17 @@ export const storage = {
         }
       }
       write(KEYS.rkcPlankDropped, true)
+    }
+    if (!read<boolean>(KEYS.hipFlexorHoldsLengthened, false)) {
+      const blocks = stored.pelvic_tilt
+      if (Array.isArray(blocks)) {
+        const longer = withLongHipFlexorHolds(blocks)
+        if (longer !== blocks) {
+          stored.pelvic_tilt = longer
+          write(KEYS.flexPlans, stored)
+        }
+      }
+      write(KEYS.hipFlexorHoldsLengthened, true)
     }
     const legacy = read<FlexBlock[]>(KEYS.flexPlan, DEFAULT_FLEX_ROUTINE)
     const out = {} as Record<FlexRoutineKey, FlexBlock[]>

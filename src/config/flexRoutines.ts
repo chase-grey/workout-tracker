@@ -447,11 +447,17 @@ const PELVIC_TILT_BLOCKS: FlexBlock[] = [
       {
         key: 'lunge_stretch',
         name: 'lunge stretch',
-        sets: '2',
-        maxSets: 2,
+        // One long hold a side, like the stretch after it, and ninety seconds
+        // for both (Chase, 2026-12-09): it is the week's total under stretch
+        // that lengthens a hip flexor, two half-minutes buy nothing one long
+        // hold doesn't, and going back and forth between legs only spends time
+        // out of the stretch. A routine saved on a device gets the same (see
+        // flexSteps.withLongHipFlexorHolds).
+        sets: '1',
+        maxSets: 1,
         reps: 1,
         tempo: '',
-        holdSec: 30,
+        holdSec: 90,
         perSide: true,
         restSec: 0,
       },
@@ -465,7 +471,7 @@ const PELVIC_TILT_BLOCKS: FlexBlock[] = [
         maxSets: 1,
         reps: 1,
         tempo: '',
-        holdSec: 60,
+        holdSec: 90,
         perSide: true,
         restSec: 0,
         // The one stretch that ships with more than the default five seconds to

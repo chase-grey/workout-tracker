@@ -10,6 +10,7 @@ import {
   withSideSwitchSec,
   withoutMistakenSideSwitches,
   withoutRkcPlank,
+  withLongHipFlexorHolds,
 } from './flexSteps'
 import type { FlexBlock } from '../config/flexPlan'
 import { STRETCH_CORE } from '../config/plan'
@@ -249,6 +250,42 @@ describe('buildFlexSteps — per-side stretches', () => {
 
     it('hands back the same routine when there is no plank in it', () => {
       expect(withoutRkcPlank(FLEX_ROUTINES.pelvic_tilt.blocks)).toBe(FLEX_ROUTINES.pelvic_tilt.blocks)
+    })
+  })
+
+  describe('withLongHipFlexorHolds', () => {
+    const hold = (key: string, sets: number, holdSec: number) => ({ ...perSide({ key }), sets: String(sets), maxSets: sets, holdSec })
+
+    it('moves the stretches a saved routine still holds as shipped to one ninety seconds a side', () => {
+      const saved = [
+        { label: 'glutes', exercises: [ex('hip_thrust', 3)] },
+        { label: 'hip flexors', exercises: [hold('lunge_stretch', 2, 30), { ...hold('rectus_femoris_stretch', 1, 60), sideSwitchSec: 15 }] },
+      ]
+      const out = withLongHipFlexorHolds(saved)
+      expect(out[0]).toEqual(saved[0])
+      expect(out[1].exercises.map((e) => [e.sets, e.maxSets, e.holdSec, e.sideSwitchSec])).toEqual([
+        ['1', 1, 90, undefined],
+        ['1', 1, 90, 15],
+      ])
+      expect(withLongHipFlexorHolds([{ label: 'B', exercises: [hold('rectus_femoris_stretch', 2, 30)] }])[0].exercises[0])
+        .toMatchObject({ maxSets: 1, holdSec: 90 })
+    })
+
+    it('leaves sets or seconds someone chose for themselves', () => {
+      const saved = [{ label: 'B', exercises: [hold('lunge_stretch', 3, 30), hold('rectus_femoris_stretch', 1, 45), hold('couch_stretch', 2, 30)] }]
+      expect(withLongHipFlexorHolds(saved)).toBe(saved)
+    })
+
+    it('matches what the routine ships, and has nothing to do to it', () => {
+      const shipped = FLEX_ROUTINES.pelvic_tilt.blocks
+      expect(withLongHipFlexorHolds(shipped)).toBe(shipped)
+      const holds = buildFlexSteps(shipped).filter((s) => s.exKey === 'lunge_stretch' || s.exKey === 'rectus_femoris_stretch')
+      expect(holds.map((s) => [s.exKey, s.side, s.holdSec])).toEqual([
+        ['lunge_stretch', 'left', 90],
+        ['lunge_stretch', 'right', 90],
+        ['rectus_femoris_stretch', 'left', 90],
+        ['rectus_femoris_stretch', 'right', 90],
+      ])
     })
   })
 
