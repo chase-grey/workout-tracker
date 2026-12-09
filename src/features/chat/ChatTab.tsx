@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { composerHeight } from '../../lib/composerGrow'
 import { holdUpdates } from '../../lib/version'
 import { useData } from '../../store/DataContext'
 import { buildSystemPrompt, reportToggleLabel, type CoachSkills } from '../../lib/chatPrompt'
@@ -866,6 +867,45 @@ export function ChatTab({
     })
   }
 
+  // The composer grows with what is typed, up to about seven lines, fewer on
+  // a screen the keyboard leaves short, and scrolls inside past that
+  // (lib/composerGrow, issue #71). Measured again on every letter and
+  // whenever the visible screen changes size.
+  const composerRef = useRef<HTMLTextAreaElement>(null)
+  const [screenTick, setScreenTick] = useState(0)
+  useEffect(() => {
+    const bump = () => setScreenTick((n) => n + 1)
+    const vv = window.visualViewport
+    window.addEventListener('resize', bump)
+    vv?.addEventListener('resize', bump)
+    return () => {
+      window.removeEventListener('resize', bump)
+      vv?.removeEventListener('resize', bump)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const el = composerRef.current
+    if (!el) return
+    const css = getComputedStyle(el)
+    const px = (v: string) => parseFloat(v) || 0
+    const lineHeight = px(css.lineHeight) || px(css.fontSize) * 1.5 || 24
+    const chrome =
+      px(css.paddingTop) + px(css.paddingBottom) + px(css.borderTopWidth) + px(css.borderBottomWidth)
+    const visibleHeight = Math.min(window.innerHeight, window.visualViewport?.height ?? window.innerHeight)
+    el.style.height = 'auto'
+    const { height, scrolls } = composerHeight(el.scrollHeight, {
+      lineHeight,
+      chrome,
+      minHeight: px(css.minHeight) || 44,
+      visibleHeight,
+    })
+    el.style.height = `${height}px`
+    el.style.overflowY = scrolls ? 'auto' : 'hidden'
+    // Keep the caret in sight once the field scrolls: typing at the end
+    // follows the end.
+    if (scrolls && el.selectionStart === el.value.length) el.scrollTop = el.scrollHeight
+  }, [input, screenTick, hasKey, answerTarget])
+
   // `preset` is a starter question tapped on an empty thread, sent as typed.
   const starters = coachStarters(settings.profile)
 
@@ -1403,8 +1443,12 @@ export function ChatTab({
             {answerError && <p className="mt-1 text-sm text-red-400">{answerError}</p>}
           </div>
         )}
-        <div className="flex gap-2">
-          <input
+        {/* items-end: the send button stays by the last line as the field grows. */}
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={composerRef}
+            rows={1}
+            enterKeyHint="send"
             value={input}
             onBeforeInput={noteReadingPlace}
             onChange={(e) => {
@@ -1412,7 +1456,12 @@ export function ChatTab({
               holdReadingPlace()
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void send()
+              // Enter sends, as it did when this was one line; Shift+Enter on
+              // a hardware keyboard starts a new line. The field grows by
+              // wrapping what is typed.
+              if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              void send()
             }}
             // Start making room the moment the field is reached for. A tap as
             // well as a focus: the back button puts the keyboard away without
@@ -1434,8 +1483,11 @@ export function ChatTab({
 
                px-2, matching the bar's own 0.5rem: the text starts the same
                distance in from the field's edge as the field sits from the
-               bar's, so the inset reads as one measure all the way out. */
-            className="min-h-[44px] flex-1 rounded-xl bg-surface px-2 text-base ring-2 ring-border focus:outline-none focus:ring-accent"
+               bar's, so the inset reads as one measure all the way out.
+
+               py-[10px] with 24px lines makes one line the 44px the field
+               always stood; the height past that is set as it is typed. */
+            className="block min-h-[44px] min-w-0 flex-1 resize-none overflow-y-hidden rounded-xl bg-surface px-2 py-[10px] text-base leading-6 ring-2 ring-border focus:outline-none focus:ring-accent"
           />
           <button
             onClick={() => void send()}
