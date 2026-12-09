@@ -1,4 +1,4 @@
-import { buildCoreSteps, buildFlexSteps, buildSessionSteps, carriedWeight, heldSets, loadedExerciseOf, loadedTarget, loggedExerciseOf, stepWorkSec } from '../lib/flexSteps'
+import { buildCoreSteps, buildFlexSteps, buildSessionSteps, carriedReps, carriedWeight, heldSets, loadedExerciseOf, loadedTarget, loggedExerciseOf, stepWorkSec } from '../lib/flexSteps'
 import { toISODate } from '../lib/dates'
 import type { WorkoutRow } from '../types'
 import { settleInSec } from '../lib/settleIn'
@@ -205,6 +205,22 @@ describe('a loaded exercise in a routine', () => {
     // Changed again later: from there on.
     expect(carriedWeight({ 0: 25, 2: 35 }, 1, 45)).toBe(25)
     expect(carriedWeight({ 0: 25, 2: 35 }, 2, 45)).toBe(35)
+  })
+
+  it('carries the reps forward from the last set that has any', () => {
+    // Untouched: the progression's target.
+    expect(carriedReps({}, 0, 12)).toBe(12)
+    expect(carriedReps({}, 2, 12)).toBe(12)
+    // Fifteen done on the first set: the sets after it ask for fifteen.
+    expect(carriedReps({ 0: 15 }, 1, 12)).toBe(15)
+    expect(carriedReps({ 0: 15 }, 2, 12)).toBe(15)
+    // Changed again later: from there on.
+    expect(carriedReps({ 0: 15, 1: 13 }, 2, 12)).toBe(13)
+    // A set's own field can be emptied to type in; an earlier one left empty
+    // is looked past.
+    expect(carriedReps({ 0: 15, 1: 0 }, 1, 12)).toBe(0)
+    expect(carriedReps({ 0: 15, 1: 0 }, 2, 12)).toBe(15)
+    expect(carriedReps({ 0: 0 }, 1, 12)).toBe(12)
   })
 })
 

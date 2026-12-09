@@ -910,6 +910,7 @@ const APP_FLOWS = [
       'session/lift-menu',
       'session/lift-paused',
       'session/lift-checklist',
+      'session/lift-checklist-scrolled',
       'session/lift-round',
       'session/lift-round-sides-apart',
       'session/lift-round-sides-together',
@@ -922,6 +923,9 @@ const APP_FLOWS = [
       'session/pelvic-tilt-into-thrust',
       'session/pelvic-tilt-thrust',
       'session/pelvic-tilt-thrust-history',
+      'session/pelvic-tilt-thrust-carried',
+      'session/pelvic-tilt-thrust-checklist',
+      'session/pelvic-tilt-checklist-scrolled',
       'session/pelvic-tilt-ready-tapped',
       'session/pelvic-tilt-into-lunge',
       'session/lift-hold-count',
@@ -994,6 +998,18 @@ const APP_FLOWS = [
         // The checklist, with the bar it is dragged shut by.
         await take('session/lift-checklist')
         if (!(await page.eval(`!!document.querySelector('.sheet-handle')`))) note('session: the workout checklist has no handle')
+        // And the bar is still at the top once the list is scrolled.
+        const liftBar = await page.eval(`(() => {
+          const panel = document.querySelector('.fixed.inset-0.z-60 > div')
+          const handle = panel?.querySelector('.sheet-handle')
+          if (!panel || !handle) return null
+          panel.scrollTop = panel.scrollHeight
+          return { scrolled: Math.round(panel.scrollTop), off: Math.round(handle.getBoundingClientRect().top - panel.getBoundingClientRect().top) }
+        })()`)
+        await sleep(400)
+        if (liftBar && liftBar.scrolled > 0 && liftBar.off !== 0) note(`session: the workout checklist's grab bar is ${liftBar.off}px off the top of the sheet once scrolled`)
+        await take('session/lift-checklist-scrolled')
+        await page.eval(`(() => { const panel = document.querySelector('.fixed.inset-0.z-60 > div'); if (panel) panel.scrollTop = 0 })()`)
         const onRound = await page.eval(`(() => {
           const b = [...document.querySelectorAll('button:not([aria-label])')].find((b) => (b.textContent ?? '').includes('triceps circuit') && b.getClientRects().length > 0)
           if (!b) return false
@@ -1186,6 +1202,49 @@ const APP_FLOWS = [
             } else note(`session: no history button on the ${name}`)
           }
           await history('hip thrust', 'thrust')
+          // What the first set was done at is what the second asks for, and the
+          // checklist shows a typed-in set's numbers the way the workout's does.
+          const repsJs = `[...document.querySelectorAll('.stretch-session input')].filter((el) => !el.closest('.fixed'))[1]?.value ?? ''`
+          const typed = await page.eval(`(() => {
+            const el = [...document.querySelectorAll('.stretch-session input')].filter((el) => !el.closest('.fixed'))[1]
+            if (!el) return false
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '17')
+            el.dispatchEvent(new Event('input', { bubbles: true }))
+            return true
+          })()`)
+          if (!typed) note('session: no reps field on the hip thrust')
+          else {
+            await sleep(300)
+            await page.eval(tapScreenJs)
+            await sleep(1500)
+            await page.eval(tapOverlayJs)
+            await sleep(900)
+            const carried = await page.eval(repsJs)
+            if (carried !== '17') note(`session: the hip thrust's second set asks for ${carried || 'nothing'}, not the 17 the first was done for`)
+            await take('session/pelvic-tilt-thrust-carried')
+            if (await page.eval(pressContainingJs(' left'))) {
+              await sleep(900)
+              const rows = await page.eval(`[...document.querySelectorAll('.fixed.inset-0.z-60 input')].map((el) => el.getAttribute('aria-label') + '=' + (el.value || el.placeholder))`)
+              if (rows.length !== 6) note(`session: the routine checklist shows ${rows.length} hip thrust fields, not a weight and reps for each of three sets`)
+              else if (!rows[1].endsWith('=17') || !rows[3].endsWith('=17')) note(`session: the checklist's hip thrust reps read ${rows[1]}, ${rows[3]}`)
+              await take('session/pelvic-tilt-thrust-checklist')
+              // The grab bar stays at the top of the sheet however far it is scrolled.
+              const bar = await page.eval(`(() => {
+                const panel = document.querySelector('.fixed.inset-0.z-60 > div')
+                const handle = panel?.querySelector('.sheet-handle')
+                if (!panel || !handle) return null
+                panel.scrollTop = panel.scrollHeight
+                return { scrolled: Math.round(panel.scrollTop), off: Math.round(handle.getBoundingClientRect().top - panel.getBoundingClientRect().top) }
+              })()`)
+              await sleep(400)
+              if (!bar) note('session: no grab bar on the routine checklist')
+              else if (bar.scrolled === 0) note('session: the routine checklist did not scroll, so its grab bar was not tried')
+              else if (bar.off !== 0) note(`session: the checklist's grab bar is ${bar.off}px off the top of the sheet once scrolled`)
+              await take('session/pelvic-tilt-checklist-scrolled')
+              await page.eval(`document.querySelector('.fixed.inset-0.z-60')?.click()`)
+              await sleep(600)
+            } else note('session: no way into the routine checklist from the progress bar')
+          }
           // On through the thrust. Each rest is tapped away, and
           // that tap is the answer: what follows it is the count, never "ready?"
           // (see lib/settleIn's holdsOnReady).

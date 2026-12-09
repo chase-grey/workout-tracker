@@ -194,6 +194,24 @@ No routine ships an open hold since the RKC plank left the pelvic tilt routine
 back. A new kind of step that logs sets joins `loggedExerciseOf`;
 `flexRoutines.test.ts` walks every shipped routine and fails if one is missed.
 
+## A typed-in set reads the same in both sessions
+
+Chase, 2026-12-09, at the pelvic tilt routine's hip thrust: a set with a
+weight and reps is shown and carried the way a lift's is, whichever session
+it is in.
+
+- **Its checklist row shows its weight and reps**, the prefill as a prompt
+  until the set is done and the record after, and a number typed there logs
+  the set (`lib/checklistEdit` in the lift, `editCoreLoad` in the routine).
+- **What a set was done at is what the sets after it ask for**, reps and
+  weight both (`lib/carryForward` in the lift, `flexSteps.carriedReps` and
+  `carriedWeight` in the routine). The office abs sit-ups still keep their
+  numbers per set; whether they carry too is Chase's call.
+
+`npm run shots -- session pelvic` types 17 reps into the first thrust and
+notes a second set that asks for anything else, a checklist without the
+fields, and a grab bar that left the top of the scrolled sheet.
+
 ## What a session's clock counts
 
 A session is measured against time in several places: the mark on the progress
@@ -650,6 +668,10 @@ back, so a sheet cannot be written that back falls through. A sheet with a
 step of its own to take back first passes `onBack` (past chats). In a desktop
 window a sheet is a dialog and the bar is not drawn. `sheets.test.ts` fails on
 a sheet without one.
+
+The bar stays at the top of a sheet that scrolls (Chase, 2026-12-09, at the
+workout checklist): it is sticky in the panel's own colour, so it has to be a
+direct child of the element that scrolls.
 
 ## Check for updates
 

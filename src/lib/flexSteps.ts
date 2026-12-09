@@ -210,6 +210,20 @@ export function carriedWeight(
 }
 
 /**
+ * The reps a typed-in set shows before it's been touched: what the nearest
+ * earlier round was done for, and the progression's target with nothing before
+ * it, the way the lift workout hands a logged set to the ones after it (see
+ * lib/carryForward). The round's own field is read as it stands, emptied
+ * included, so it can be cleared to type in; an earlier round left empty is no
+ * performance to build on and is looked past.
+ */
+export function carriedReps(reps: Record<number, number>, round: number, target: number): number {
+  if (round in reps) return reps[round]
+  for (let r = round - 1; r >= 0; r--) if (reps[r] > 0) return reps[r]
+  return target
+}
+
+/**
  * A completed core set, as handed to DataContext.logCore: the reps done and the
  * weight they were done with, null for a set taken unloaded.
  */

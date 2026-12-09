@@ -28,6 +28,7 @@ import { formatDuration, type ExerciseTimeSample } from '../../lib/estimate'
 import {
   buildSessionSteps,
   buildCoreSteps,
+  carriedReps,
   carriedWeight,
   heldSets,
   loadedExerciseOf,
@@ -37,6 +38,7 @@ import {
   skipsFinalRepRest,
   stepWorkSec,
   SEC_PER_REP,
+  type CoreSet,
   type CoreSetStep,
   type SessionStep,
 } from '../../lib/flexSteps'
@@ -158,6 +160,12 @@ type RoutineChecklistProps = {
   onToggleStepSkipped: (stepKey: string, skip: boolean) => void
   /** Put a skipped set back and go to it. */
   onUnskipStep: (stepKey: string) => void
+  /**
+   * The numbers a typed-in set holds, shown in its row the way the workout
+   * checklist shows a lift's. Without `onEdit` they are only read.
+   */
+  loadOf: (step: CoreSetStep) => CoreSet
+  onEditLoad?: (step: CoreSetStep, patch: Pick<CoreSet, 'weightLbs'> | Pick<CoreSet, 'reps'>) => void
 }
 
 /** The full routine stays visible here even when an exercise leaves today's flow. */
@@ -178,6 +186,8 @@ function RoutineChecklist({
   onToggleSkipped,
   onToggleStepSkipped,
   onUnskipStep,
+  loadOf,
+  onEditLoad,
 }: RoutineChecklistProps) {
   const exercises = steps.reduce<Array<{ key: string; name: string; blockLabel: string; steps: SessionStep[] }>>(
     (groups, step) => {
@@ -243,6 +253,13 @@ function RoutineChecklist({
                     {exercise.steps.map((step) => {
                       const isDone = done.has(step.stepKey)
                       const isStepSkipped = skippedSteps.has(step.stepKey)
+                      // A typed-in set's numbers sit in its row, as a lift's do in
+                      // the workout checklist: a set not yet done shows what it is
+                      // prefilled with as the prompt it is, a done one as the
+                      // record. Typing one in is the set being logged.
+                      const load = step.kind === 'core' ? loadOf(step) : null
+                      const field = 'min-h-[40px] w-full rounded-lg bg-surface-2 px-2 text-sm tabular-nums placeholder:text-neutral-600 focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-30'
+                      const setName = [stepPosition(step), setOfLabel(step, isStepSkipped ? undefined : live)].filter(Boolean).join(' · ')
                       return (
                         <div
                           key={step.stepKey}
@@ -252,12 +269,48 @@ function RoutineChecklist({
                             // A skipped set has no step to jump to until it's back
                             // in the flow, so choosing it puts it back.
                             onClick={() => (isStepSkipped ? onUnskipStep(step.stepKey) : onJump(step.stepKey))}
-                            className={`flex-1 py-2 text-left active:opacity-70 ${isStepSkipped ? 'opacity-50' : ''}`}
+                            aria-label={load ? setName : undefined}
+                            className={`py-2 text-left active:opacity-70 ${load ? 'shrink-0' : 'flex-1'} ${isStepSkipped ? 'opacity-50' : ''}`}
                           >
                             <span className={`block text-sm font-medium ${isStepSkipped ? 'line-through' : ''}`}>
-                              {[stepPosition(step), setOfLabel(step, isStepSkipped ? undefined : live)].filter(Boolean).join(' · ')}
+                              {/* Beside its numbers a set is its number, as in the
+                                  workout checklist; the count is in the header. */}
+                              {load ? setName.replace(/\s+of\s+\d+$/, '') : setName}
                             </span>
                           </button>
+                          {load && step.kind === 'core' && (
+                            <>
+                              <label className="flex min-w-0 flex-1 items-center gap-1">
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  aria-label={`${exercise.name} set ${step.round + 1} weight`}
+                                  value={isDone ? load.weightLbs ?? '' : ''}
+                                  placeholder={isDone || load.weightLbs == null ? '' : String(load.weightLbs)}
+                                  onChange={(event) => onEditLoad?.(step, { weightLbs: toWeight(event.target.value) })}
+                                  readOnly={!onEditLoad}
+                                  disabled={isStepSkipped}
+                                  className={field}
+                                />
+                                <span className="shrink-0 text-xs text-neutral-500">{loadWord({})}</span>
+                              </label>
+                              <label className="flex min-w-0 flex-1 items-center gap-1">
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min="0"
+                                  aria-label={`${exercise.name} set ${step.round + 1} reps`}
+                                  value={isDone ? load.reps || '' : ''}
+                                  placeholder={isDone ? '' : String(load.reps || '')}
+                                  onChange={(event) => onEditLoad?.(step, { reps: Number(event.target.value) || 0 })}
+                                  readOnly={!onEditLoad}
+                                  disabled={isStepSkipped}
+                                  className={field}
+                                />
+                                <span className="shrink-0 text-xs text-neutral-500">reps</span>
+                              </label>
+                            </>
+                          )}
                           {/* One tap drops the set from this run, the same mark as
                               skipping the exercise. Not on a set already done,
                               nor on the last one in play; held in place when
@@ -509,14 +562,18 @@ export function StretchSession({
     () => isChallenge(workouts, loaded.key, coreTarget, loaded.repMin),
     [workouts, loaded, coreTarget],
   )
-  const coreRepsFor = (round: number) => coreReps[round] ?? coreTarget.reps
-  // The sit-ups keep a weight per set. A routine's own loaded exercise carries
-  // the last one set forward: it's done with a plate or without, and the day
-  // there's none is said once, on the first set.
+  // The sit-ups keep their numbers per set. A routine's own loaded exercise
+  // carries the last set's forward, reps and weight both, as a lift does (see
+  // lib/carryForward): what the first set was done at is what the second asks
+  // for. It's done with a plate or without, and the day there's none is said
+  // once, on the first set.
+  const coreRepsFor = (round: number) =>
+    officeAbs ? coreReps[round] ?? coreTarget.reps : carriedReps(coreReps, round, coreTarget.reps)
   const coreWeightFor = (round: number) =>
     officeAbs
       ? round in coreWeights ? coreWeights[round] : coreTarget.weightLbs
       : carriedWeight(coreWeights, round, coreTarget.weightLbs)
+  const coreLoadOf = (s: CoreSetStep): CoreSet => ({ reps: coreRepsFor(s.round), weightLbs: coreWeightFor(s.round) })
 
   useEffect(() => {
     storage.saveStretch({
@@ -811,6 +868,7 @@ export function StretchSession({
             timeLeft={exerciseTimeLeft}
             {...checklistTiming}
             onClose={() => setShowList(false)}
+            loadOf={coreLoadOf}
             onJump={() => {}}
             onToggleDone={() => {}}
             onToggleStepSkipped={restoreStep}
@@ -880,6 +938,15 @@ export function StretchSession({
       else next.add(key)
       return next
     })
+
+  // A number typed into a checklist set is that set being logged: it's marked
+  // done, as the workout checklist marks a lift's (see lib/checklistEdit), and
+  // the field left alone keeps what it was prefilled with.
+  const editCoreLoad = (s: CoreSetStep, patch: Pick<CoreSet, 'weightLbs'> | Pick<CoreSet, 'reps'>) => {
+    if ('reps' in patch) setCoreReps((prev) => ({ ...prev, [s.round]: patch.reps }))
+    else setCoreWeights((prev) => ({ ...prev, [s.round]: patch.weightLbs }))
+    setDone((prev) => (prev.has(s.stepKey) ? prev : new Set(prev).add(s.stepKey)))
+  }
 
   /** Move to a different set — each one starts its rep count over. */
   const goToStep = (i: number) => {
@@ -1531,6 +1598,8 @@ export function StretchSession({
           timeLeft={exerciseTimeLeft}
           {...checklistTiming}
           onClose={() => setShowList(false)}
+          loadOf={coreLoadOf}
+          onEditLoad={editCoreLoad}
           onToggleDone={toggleDone}
           onToggleSkipped={setExerciseSkipped}
           skippedSteps={skippedSteps}
