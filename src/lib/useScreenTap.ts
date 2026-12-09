@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useKeyboardOpen } from './useKeyboardOpen'
 
 const SLOP_PX = 24
 
@@ -54,13 +55,22 @@ export const MIN_TAP_ZONE_PX = 96
 export const tapZoneCramped = (heightPx: number) => heightPx < MIN_TAP_ZONE_PX
 
 /**
+ * Whether a cramped tap zone gets its `done` button. Not while the keyboard is
+ * up (issue #70): the keyboard is what took the space, and Enter in the card's
+ * last field is already the same tap, under the thumb that typed the number.
+ */
+export const tapZoneWantsButton = (cramped: boolean, keyboardOpen: boolean) => cramped && !keyboardOpen
+
+/**
  * Watches the blank space under a set's cards. When the cards fill the screen
  * and leave none worth aiming at, `cramped` asks the session for a `done`
- * button instead. The button takes room of its own out of the zone, so it stays
- * until there is space for the zone without it, rather than flickering at the
- * threshold.
+ * button instead, and `wantsButton` says whether to draw it (never with the
+ * keyboard up, see tapZoneWantsButton). The button takes room of its own out of
+ * the zone, so it stays until there is space for the zone without it, rather
+ * than flickering at the threshold.
  */
 export function useTapZone() {
+  const keyboardOpen = useKeyboardOpen()
   const [cramped, setCramped] = useState(false)
   const observer = useRef<ResizeObserver | null>(null)
   const ref = useCallback((el: HTMLElement | null) => {
@@ -75,5 +85,5 @@ export function useTapZone() {
     observer.current = new ResizeObserver(measure)
     observer.current.observe(el)
   }, [])
-  return { ref, cramped }
+  return { ref, cramped, wantsButton: tapZoneWantsButton(cramped, keyboardOpen) }
 }

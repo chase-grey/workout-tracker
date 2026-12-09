@@ -1429,8 +1429,9 @@ export function StretchSession({
             </label>
           </div>
         </div>
-        {/* No blank space left under the card to tap: the same action, as a button. */}
-        {tapZone.cramped && (
+        {/* No blank space left under the card to tap: the same action, as a button.
+            Not while the keyboard is up, where Enter is the tap (issue #70). */}
+        {tapZone.wantsButton && (
           <button
             {...donePress}
             className="mt-1 flex min-h-[56px] shrink-0 items-center justify-center rounded-2xl bg-accent text-lg font-bold text-on-accent active:opacity-80"
