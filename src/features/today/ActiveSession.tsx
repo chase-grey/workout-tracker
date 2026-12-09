@@ -1855,8 +1855,9 @@ export function ActiveSession({ session, controls, onFinish }: Props) {
       {/* No blank space left under the cards to tap: the same action, as a button.
           A round always has it. Its cards come to within a few points of the
           bottom of the screen, where the button came and went with the
-          keyboard and with a card folding (2026-12-02). */}
-      {!atLast && !holdScreen && (roundMode || tapZone.cramped) && (
+          keyboard and with a card folding (2026-12-02). A single set's button
+          stays away while the keyboard is up: Enter is the tap (issue #70). */}
+      {!atLast && !holdScreen && (roundMode || tapZone.wantsButton) && (
         <button
           {...donePress}
           className={`mt-1 flex min-h-[56px] shrink-0 items-center justify-center gap-1 rounded-2xl bg-accent text-lg font-bold text-on-accent active:opacity-80 ${underRound}`}
