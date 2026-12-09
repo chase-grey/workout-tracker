@@ -12,6 +12,9 @@ import { swipeCloses } from '../lib/sheetSwipe'
  * through to the app, which went to Today and left the sheet standing.
  * `sheets.test.ts` fails on a sheet without one.
  *
+ * It stays at the top of a sheet that scrolls (Chase, 2026-12-09), over the
+ * rows passing under it, in the panel's own colour.
+ *
  * `onBack` is for a sheet with a step of its own to take back first (a chat
  * open over the list of them); it defaults to closing.
  */
@@ -48,7 +51,7 @@ export function SheetHandle({ onClose, onBack = onClose }: { onClose: () => void
     <div
       ref={bar}
       aria-hidden
-      className="sheet-handle -mx-4 -mt-4 mb-1 flex h-8 shrink-0 cursor-grab touch-none items-center justify-center"
+      className="sheet-handle sticky -top-4 z-40 bg-inherit -mx-4 -mt-4 mb-1 flex h-8 shrink-0 cursor-grab touch-none items-center justify-center"
       onPointerDown={(e) => {
         // Not a hold on the card underneath, nor a tap on the session.
         e.stopPropagation()
