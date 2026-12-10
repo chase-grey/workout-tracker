@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useBackGuard } from '../lib/useBackGuard'
-import { swipeCloses } from '../lib/sheetSwipe'
+import { dragFollows, sheetDragCloses, sheetDragOffset, type SheetDrag } from '../lib/sheetSwipe'
 
 /**
  * The bar at the top of a bottom sheet, and the two ways out of a sheet that
@@ -15,14 +15,22 @@ import { swipeCloses } from '../lib/sheetSwipe'
  * It stays at the top of a sheet that scrolls (Chase, 2026-12-09), over the
  * rows passing under it, in the panel's own colour.
  *
+ * A finger is followed by touch events, and each move is cancelled so the
+ * browser never pans the sheet instead (`lib/sheetSwipe.dragFollows`). On the
+ * phone `touch-action` alone did not hold it: the pan took the gesture, the
+ * pointer was cancelled, and the bar was drawn and did nothing (issue #74). A
+ * mouse or a pen is followed by pointer events.
+ *
  * `onBack` is for a sheet with a step of its own to take back first (a chat
  * open over the list of them); it defaults to closing.
  */
 export function SheetHandle({ onClose, onBack = onClose }: { onClose: () => void; onBack?: () => void }) {
   useBackGuard(true, onBack)
   const bar = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ id: number; y: number; at: number } | null>(null)
+  const drag = useRef<(SheetDrag & { id: number }) | null>(null)
   const closing = useRef(0)
+  const close = useRef(onClose)
+  close.current = onClose
   useEffect(() => () => window.clearTimeout(closing.current), [])
 
   const panel = () => bar.current?.parentElement ?? null
@@ -32,20 +40,65 @@ export function SheetHandle({ onClose, onBack = onClose }: { onClose: () => void
     el.style.transition = `transform ${ms}ms ease-out`
     el.style.transform = to
   }
-  const end = (e: React.PointerEvent, cancelled: boolean) => {
+  const begin = (id: number, y: number) => {
+    drag.current = { id, y, at: performance.now() }
+    const el = panel()
+    if (el) el.style.transition = 'none'
+  }
+  const move = (id: number, y: number) => {
     const d = drag.current
-    if (!d || d.id !== e.pointerId) return
+    const el = panel()
+    if (!d || d.id !== id || !el) return
+    el.style.transform = `translateY(${sheetDragOffset(d, y)}px)`
+  }
+  const finish = (id: number, y: number, cancelled: boolean) => {
+    const d = drag.current
+    if (!d || d.id !== id) return
     drag.current = null
-    const dy = Math.max(0, e.clientY - d.y)
-    if (!cancelled && swipeCloses(dy, performance.now() - d.at)) {
+    if (sheetDragCloses(d, y, performance.now(), cancelled)) {
       settle('translateY(100%)', 160)
       closing.current = window.setTimeout(() => {
-        onClose()
+        close.current()
         // A sheet that stays up after being asked to close is put back.
         closing.current = window.setTimeout(() => settle('', 0), 50)
       }, 160)
     } else settle('', 160)
   }
+  // Kept current for the native listeners, which are added once.
+  const touch = useRef({ begin, move, finish })
+  touch.current = { begin, move, finish }
+
+  // Native, not React's: a touchmove has to be cancellable (passive: false) to
+  // stop the browser's pan, and React listens passively.
+  useEffect(() => {
+    const el = bar.current
+    if (!el) return
+    const TOUCH = -1
+    const at = (e: TouchEvent) => {
+      const t = e.changedTouches[0]
+      return t ? t.clientY : 0
+    }
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return
+      touch.current.begin(TOUCH, at(e))
+    }
+    const moved = (e: TouchEvent) => {
+      if (e.cancelable) e.preventDefault()
+      touch.current.move(TOUCH, at(e))
+    }
+    const ended = (e: TouchEvent) => touch.current.finish(TOUCH, at(e), false)
+    const cancelled = (e: TouchEvent) => touch.current.finish(TOUCH, at(e), true)
+    el.addEventListener('touchstart', start, { passive: true })
+    el.addEventListener('touchmove', moved, { passive: false })
+    el.addEventListener('touchend', ended)
+    el.addEventListener('touchcancel', cancelled)
+    return () => {
+      el.removeEventListener('touchstart', start)
+      el.removeEventListener('touchmove', moved)
+      el.removeEventListener('touchend', ended)
+      el.removeEventListener('touchcancel', cancelled)
+    }
+  }, [])
 
   return (
     <div
@@ -55,25 +108,25 @@ export function SheetHandle({ onClose, onBack = onClose }: { onClose: () => void
       onPointerDown={(e) => {
         // Not a hold on the card underneath, nor a tap on the session.
         e.stopPropagation()
-        // Capture keeps the drag when the finger leaves the bar; without it
+        if (dragFollows(e.pointerType) === 'touch') return
+        // Capture keeps the drag when the pointer leaves the bar; without it
         // (a pointer the browser no longer knows) the drag still starts.
         try {
           e.currentTarget.setPointerCapture(e.pointerId)
         } catch {
           // nothing to do
         }
-        drag.current = { id: e.pointerId, y: e.clientY, at: performance.now() }
-        const el = panel()
-        if (el) el.style.transition = 'none'
+        begin(e.pointerId, e.clientY)
       }}
       onPointerMove={(e) => {
-        const d = drag.current
-        const el = panel()
-        if (!d || d.id !== e.pointerId || !el) return
-        el.style.transform = `translateY(${Math.max(0, e.clientY - d.y)}px)`
+        if (dragFollows(e.pointerType) === 'pointer') move(e.pointerId, e.clientY)
       }}
-      onPointerUp={(e) => end(e, false)}
-      onPointerCancel={(e) => end(e, true)}
+      onPointerUp={(e) => {
+        if (dragFollows(e.pointerType) === 'pointer') finish(e.pointerId, e.clientY, false)
+      }}
+      onPointerCancel={(e) => {
+        if (dragFollows(e.pointerType) === 'pointer') finish(e.pointerId, e.clientY, true)
+      }}
     >
       <span className="h-1 w-10 rounded-full bg-neutral-600" />
     </div>
