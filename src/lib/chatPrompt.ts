@@ -1,3 +1,4 @@
+import { quarterlyRule } from './quarterly'
 import type { BodyWeightEntry, DayType, StreakState, WorkoutRow } from '../types'
 import { DAY_TYPES, DUMBBELL_MAX_LBS, exerciseName, repRangeLabel, type Plan } from '../config/plan'
 import { planFor } from '../config/planTemplates'
@@ -245,6 +246,8 @@ function renderTools(skills: CoachSkills, owner: boolean, profile: Profile | nul
     `You have tools that act on the app itself, and you are authorized to use them whenever the user asks — never claim you lack permission or the ability. Use ${andList(uses)}.`,
     ``,
   ]
+  // The owner's only: the quarterly is his list, and only his reports reach the fixer that writes to it.
+  if (skills.issues && owner) lines.push(quarterlyRule, ``)
 
   if (skills.planEdits) {
     const elsewhere = skills.issues

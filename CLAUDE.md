@@ -838,3 +838,11 @@ A chat is one thread, from its first message until it lapsed (see above).
   400,000 characters, and any one can be removed with the second tap every
   removal here takes. `coachChats.test.ts` holds this at 1,200 chats.
 - `npm run shots -- coach` draws the button, the list and a chat read back.
+
+## The quarterly is a list, not a screen
+
+Chase, 2026-12-10, after "fix it and add it to the quarterly" was filed as a check to add to the app and the note was dropped. `quarterly.test.ts`, `chatPrompt.test.ts`, `scripts/quarterly.test.mjs` and `scripts/quarterlyApp.test.mjs` hold these; my-brain carries the same rules and the same files.
+
+- The quarterly is his list of what went well and what did not in how the AI that builds his apps works with him: `~/.claude/quarterly-review.md` on the work pc, outside every app. The owner's coach is told so (`quarterlyRule` in `src/lib/quarterly.ts`); nobody else's hears of it.
+- A report carries a note for it as `quarterly` on `report_issue`: a miss or something that went well, in his own words, refused unless they are found in what he said in that chat. It rides in the issue as a block of its own (`For the quarterly (miss):` and his words quoted under it), with the fix or alone.
+- The fixer writes that block into the list (`scripts/quarterly.mjs`): the script, never the model, whose fence is what it was. The entry quotes him, links the issue, names a pattern only from the list's own table, and takes the pull request under it when the fix merges. An issue that is only a note is written down and closed. The fixer's model is told the block is nothing to build and nothing to ask about.

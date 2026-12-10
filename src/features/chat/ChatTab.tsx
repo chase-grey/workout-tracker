@@ -35,6 +35,7 @@ import {
   type IssueArea,
 } from '../../services/issues'
 import { refreshIssues } from '../../store/useTrackedIssues'
+import { quarterlyKinds, quarterlyPatterns, readQuarterly, withQuarterly } from '../../lib/quarterly'
 import { dayOrder, exerciseName, repRangeLabel, type Plan, type PlannedExercise } from '../../config/plan'
 import { DAY_TYPES, STRETCH_CORE } from '../../config/plan'
 import { logsStretchOnly, stretchRoutinesFor } from '../../lib/flexSkills'
@@ -456,6 +457,25 @@ const getDataTool = (kinds: CoachDataKind[]): Tool => ({
   },
 })
 
+/** What a report is made of, for the owner's issue and for everyone else's feedback alike. */
+const REPORT_PARAMETERS = {
+  type: 'object',
+  properties: {
+    title: { type: 'string', description: 'Short one-line summary of the issue.' },
+    body: {
+      type: 'string',
+      description:
+        'Details: what happens, steps to reproduce, and what was expected. Empty when there is only something for the quarterly.',
+    },
+    area: {
+      type: 'string',
+      enum: ['plan', 'chat', 'timer', 'history', 'other'],
+      description: 'Which part of the app the issue is about.',
+    },
+  },
+  required: ['title'],
+}
+
 const REPORT_ISSUE_TOOL: Tool = {
   type: 'function',
   function: {
@@ -468,20 +488,26 @@ const REPORT_ISSUE_TOOL: Tool = {
       'different app behaviour. Not for questions about their training. Confirm the ' +
       'created issue number/link back to the user.',
     parameters: {
-      type: 'object',
+      ...REPORT_PARAMETERS,
       properties: {
-        title: { type: 'string', description: 'Short one-line summary of the issue.' },
-        body: {
-          type: 'string',
-          description: 'Details: what happens, steps to reproduce, and what was expected.',
-        },
-        area: {
-          type: 'string',
-          enum: ['plan', 'chat', 'timer', 'history', 'other'],
-          description: 'Which part of the app the issue is about.',
+        ...REPORT_PARAMETERS.properties,
+        // The owner's only: the quarterly is his list, and the fixer writes to it.
+        quarterly: {
+          type: 'object',
+          description:
+            'Only when the user asks for something to go in the quarterly, their list of what went well and what did not in how their apps are built. Never part of body.',
+          properties: {
+            kind: { type: 'string', enum: [...quarterlyKinds] },
+            words: { type: 'string', description: 'What the user said, copied exactly.' },
+            pattern: {
+              type: 'string',
+              enum: [...quarterlyPatterns],
+              description: 'For a miss, when one plainly fits.',
+            },
+          },
+          required: ['kind', 'words'],
         },
       },
-      required: ['title'],
     },
   },
 }
@@ -501,7 +527,7 @@ const SEND_FEEDBACK_TOOL: Tool = {
       'tools cannot make, such as a new or changed goal, a chart, a screen, or ' +
       'different app behaviour. Not for questions about their training. Tell the ' +
       'user it was sent; there is no issue number or link.',
-    parameters: REPORT_ISSUE_TOOL.function.parameters,
+    parameters: REPORT_PARAMETERS,
   },
 }
 
@@ -1174,6 +1200,7 @@ export function ChatTab({
                 title: string
                 body?: string
                 area?: IssueArea
+                quarterly?: unknown
               }
               // Attach the recent conversation so the report carries its own context.
               const chatTail = base
@@ -1185,7 +1212,14 @@ export function ChatTab({
               // only the owner's reports go to GitHub.
               try {
                 if (owner) {
-                  const issue = await reportIssue(parsed, chatTail)
+                  // A note for the quarterly rides in the issue as a block of its own,
+                  // in his words: refused unless they are found in what he said here.
+                  const said = base.filter((t) => t.role === 'user').map((t) => String(t.content ?? ''))
+                  const note = readQuarterly(parsed.quarterly, said)
+                  const issue = await reportIssue(
+                    { title: parsed.title, area: parsed.area, body: withQuarterly(parsed.body ?? '', note) },
+                    chatTail,
+                  )
                   newTurns.push({ role: 'system', content: `filed #${issue.number} — ${parsed.title}` })
                   resultMsg = JSON.stringify({ filed: true, number: issue.number, url: issue.url })
                 } else {

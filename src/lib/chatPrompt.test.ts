@@ -229,6 +229,16 @@ describe('buildSystemPrompt with a tool set switched off', () => {
     expect(p).toContain('"edit plan" button')
   })
 
+  // "Add it to the quarterly" was filed as a check to add to the app, and the
+  // note itself was dropped: the coach had never been told what the quarterly is.
+  it('says what the quarterly is only while it can file a report', () => {
+    const on = build({ planEdits: false, issues: true })
+    expect(on).toContain('a list they call the quarterly')
+    expect(on).toContain('It is not a screen')
+    expect(on).toContain('pass `quarterly` on report_issue')
+    expect(build({ planEdits: true, issues: false })).not.toContain('quarterly')
+  })
+
   it('drops report_issue and points at the button that brings it back', () => {
     const p = build({ planEdits: true, issues: false })
     expect(p).not.toContain('report_issue')
@@ -310,6 +320,8 @@ describe('buildSystemPrompt for someone other than the owner', () => {
     expect(p).toContain('send_feedback')
     expect(p).not.toContain('report_issue')
     expect(p).not.toContain('GitHub')
+    // The quarterly is the owner's list; nobody else's coach hears of it.
+    expect(p).not.toContain('quarterly')
     const off = build({ skills: { planEdits: true, issues: false } })
     expect(off).not.toContain('send_feedback')
     expect(off).toContain('"send feedback" button')
