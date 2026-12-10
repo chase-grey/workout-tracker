@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   exerciseHistory,
+  fmtBestSession,
   fmtBestSet,
   fmtSessionDate,
   fmtSet,
@@ -70,6 +71,7 @@ describe('exerciseHistory', () => {
       recent: [],
       sessions: 0,
       best: null,
+      bestSession: null,
       sessionsByWeight: {},
       sessionsByReps: {},
     })
@@ -115,6 +117,49 @@ describe('exerciseHistory', () => {
       weightLbs: 130,
       reps: 9,
     })
+  })
+
+  it('credits a session that adds sets at a tied top set as the best session', () => {
+    // Issue #76: 100 lb is the heaviest pair, so four sets of 100×13 tie the
+    // earlier 100×13 set and only the session can show they were more.
+    const atCap = [
+      r('a', '2026-10-04', 1, 100, 11),
+      r('a', '2026-10-04', 2, 100, 11),
+      r('a', '2026-10-04', 3, 100, 12),
+      r('a', '2026-10-04', 4, 100, 13),
+      r('b', '2026-10-26', 1, 100, 12),
+      r('b', '2026-10-26', 2, 100, 12),
+      r('b', '2026-10-26', 3, 100, 12),
+      r('b', '2026-10-26', 4, 100, 12),
+      r('c', '2026-12-09', 1, 100, 13),
+      r('c', '2026-12-09', 2, 100, 13),
+      r('c', '2026-12-09', 3, 100, 13),
+      r('c', '2026-12-09', 4, 100, 13),
+    ]
+    const h = exerciseHistory(atCap, 'flat_bench')
+    expect(h.best).toEqual({ date: '2026-10-04', weightLbs: 100, reps: 13 })
+    expect(h.bestSession).toEqual({
+      date: '2026-12-09',
+      weightLbs: 100,
+      loaded: true,
+      reps: 52,
+      volume: 5200,
+    })
+    expect(fmtBestSession(h.bestSession!)).toBe('52 reps at 100 lbs')
+  })
+
+  it('reads the best session by volume, so a heavy single does not take it', () => {
+    const h = exerciseHistory(
+      [...rows, r('s9', '2026-08-05', 1, 200, 1)],
+      'flat_bench',
+    )
+    // 130×8, 130×8, 130×7 moved 2,990 lbs; the single moved 200.
+    expect(h.bestSession).toMatchObject({ date: '2026-07-29', reps: 23, volume: 2990 })
+  })
+
+  it('keeps the best session with the first to reach it', () => {
+    const tied = [r('x', '2026-07-01', 1, 100, 10), r('y', '2026-07-08', 1, 100, 10)]
+    expect(exerciseHistory(tied, 'flat_bench').bestSession?.date).toBe('2026-07-01')
   })
 
   it('counts the sessions spent at each working weight', () => {
@@ -187,6 +232,18 @@ describe('exerciseHistory for reps-only work', () => {
       weightLbs: null,
       reps: 18,
     })
+  })
+
+  it('reads the best session as the most reps over its sets', () => {
+    const h = exerciseHistory(legRaises, 'hanging_leg_raise')
+    expect(h.bestSession).toEqual({
+      date: '2026-07-22',
+      weightLbs: null,
+      loaded: false,
+      reps: 49,
+      volume: 49,
+    })
+    expect(fmtBestSession(h.bestSession!)).toBe('49 reps')
   })
 
   it('counts sessions by rep count and none by weight', () => {
@@ -309,5 +366,8 @@ describe('formatters', () => {
     expect(fmtTarget({ weightLbs: null, reps: 1 })).toBe('1 rep')
     expect(fmtBestSet({ weightLbs: 155, reps: 5 })).toBe('155×5')
     expect(fmtBestSet({ weightLbs: null, reps: 22 })).toBe('22 reps')
+    const session = { date: '2026-07-29', weightLbs: null, loaded: true, reps: 23, volume: 5150 }
+    expect(fmtBestSession(session)).toBe('5,150 lbs total')
+    expect(fmtBestSession({ ...session, loaded: false, reps: 120, volume: 120 }, 'sec')).toBe('120s')
   })
 })
