@@ -4,6 +4,7 @@ import type { VariantKey } from '../config/plan'
 import { lastPerformance, type Target } from '../lib/progression'
 import {
   exerciseHistory,
+  fmtBestSession,
   fmtBestSet,
   fmtSessionDate,
   fmtSet,
@@ -138,6 +139,12 @@ export function ExerciseHistorySheet({
               {history.best && (
                 <span>
                   best {fmtBestSet(history.best, unit)} · {fmtSessionDate(history.best.date)}
+                </span>
+              )}
+              {history.bestSession && (
+                <span>
+                  best session {fmtBestSession(history.bestSession, unit)} ·{' '}
+                  {fmtSessionDate(history.bestSession.date)}
                 </span>
               )}
               {atTarget && <span>{atTarget}</span>}

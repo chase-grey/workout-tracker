@@ -7,7 +7,9 @@
  * like" — it's "what did I actually do last time, and is today more?". So this
  * module shapes raw rows into sessions rather than into a trend, and keeps the
  * numbers as they were logged: no 1RM estimates, no per-session aggregates that
- * hide a bad third set.
+ * hide a bad third set. The one total it keeps is the best session's, beside the
+ * best set, because at a weight that can't go up a tied best set hides a day
+ * that did more sets at it (see BestSession).
  *
  * Pure module — no React/DOM — so it stays unit-testable.
  */
@@ -39,6 +41,27 @@ export type ExerciseSession = {
 /** A single set worth remembering, with the session it happened in. */
 export type BestSet = { date: string; weightLbs: number | null; reps: number }
 
+/**
+ * The biggest session ever logged, by what it moved: pounds × reps over every
+ * set, or the reps (seconds, for a hold) when nothing was loaded.
+ *
+ * The best set can't see progress made in reps alone at a weight that's already
+ * been matched: at the heaviest pair of dumbbells, four sets of 100×13 tie an
+ * earlier 100×13 and add nothing to it (issue #76). Counted by the session, the
+ * fourth thirteen is what makes it the best day.
+ */
+export type BestSession = {
+  date: string
+  /** The one weight every set was done at; null when the sets differ or carry none. */
+  weightLbs: number | null
+  /** Whether any set was loaded, so `volume` is pounds rather than reps. */
+  loaded: boolean
+  /** Reps (or seconds) over every set. */
+  reps: number
+  /** Pounds × reps over every set when loaded, else the same as `reps`. */
+  volume: number
+}
+
 export type ExerciseHistory = {
   /** Most recent sessions first, capped at the limit. */
   recent: ExerciseSession[]
@@ -50,6 +73,12 @@ export type ExerciseHistory = {
    * reps-only move still has a record to beat. Null when there's no history.
    */
   best: BestSet | null
+  /**
+   * The session that moved the most, credited to the first to reach it. A
+   * loaded session outranks an unloaded one, as a loaded set does. Null when
+   * there's no history.
+   */
+  bestSession: BestSession | null
   /** Sessions worked at each weight, keyed by the session's top weight. */
   sessionsByWeight: Record<number, number>
   /** Sessions at each top rep count — the reps-only reading of the above. */
@@ -93,6 +122,46 @@ export function fmtSet(set: LoggedSet, unit: CountUnit = 'rep'): string {
 /** The best set for the footer: `155×5`, or `22 reps` when it carried no weight. */
 export function fmtBestSet(set: LoggedSet, unit: CountUnit = 'rep'): string {
   return set.weightLbs == null ? count(set.reps, unit) : fmtSet(set, unit)
+}
+
+/**
+ * The best session for the footer: `52 reps at 100 lbs` when every set shared a
+ * weight, `5,150 lbs total` when they didn't, and `52 reps` (or `120s`) unloaded.
+ */
+export function fmtBestSession(s: BestSession, unit: CountUnit = 'rep'): string {
+  if (!s.loaded) return count(s.reps, unit)
+  if (s.weightLbs != null) return `${count(s.reps, unit)} at ${num(s.weightLbs)} lbs`
+  return `${Math.round(s.volume).toLocaleString('en-US')} lbs total`
+}
+
+/** What one session moved, read for {@link BestSession}. */
+function sessionTotal(date: string, sets: LoggedSet[]): BestSession {
+  let reps = 0
+  let volume = 0
+  let loaded = false
+  const weights = new Set<number | null>()
+  for (const s of sets) {
+    reps += s.reps
+    weights.add(s.weightLbs)
+    if (s.weightLbs != null) {
+      loaded = true
+      volume += s.weightLbs * s.reps
+    }
+  }
+  const [only] = weights
+  return {
+    date,
+    weightLbs: weights.size === 1 && only != null ? only : null,
+    loaded,
+    reps,
+    volume: loaded ? volume : reps,
+  }
+}
+
+/** Whether `s` outranks the best session so far: loaded first, then volume. */
+function outmoves(s: BestSession, best: BestSession): boolean {
+  if (s.loaded !== best.loaded) return s.loaded
+  return s.volume > best.volume
 }
 
 /** Today's prescription as `135 × 8`, or `8 reps` when there's no weight to give. */
@@ -177,6 +246,7 @@ export function exerciseHistory(
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
 
   let best: BestSet | null = null
+  let bestSession: BestSession | null = null
   const sessionsByWeight: Record<number, number> = {}
   const sessionsByReps: Record<number, number> = {}
   for (const s of sessions) {
@@ -184,6 +254,10 @@ export function exerciseHistory(
       if (best == null || beats(set, best)) {
         best = { date: s.date, weightLbs: set.weightLbs, reps: set.reps }
       }
+    }
+    if (s.sets.length > 0) {
+      const total = sessionTotal(s.date, s.sets)
+      if (bestSession == null || outmoves(total, bestSession)) bestSession = total
     }
     if (s.topWeight != null) sessionsByWeight[s.topWeight] = (sessionsByWeight[s.topWeight] ?? 0) + 1
     if (s.topReps > 0) sessionsByReps[s.topReps] = (sessionsByReps[s.topReps] ?? 0) + 1
@@ -193,6 +267,7 @@ export function exerciseHistory(
     recent: [...sessions].reverse().slice(0, Math.max(0, limit)),
     sessions: sessions.length,
     best,
+    bestSession,
     sessionsByWeight,
     sessionsByReps,
   }
