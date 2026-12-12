@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { MdAdd, MdClose, MdDragIndicator, MdEdit, MdExpandMore } from 'react-icons/md'
 import { Collapse } from './Collapse'
 import { ControlWord } from './ControlWord'
+import { StarButton } from './StarButton'
+import { pinStarred } from '../lib/progressStars'
 import {
   arrangeCards,
   hiddenCards,
@@ -33,6 +35,13 @@ type Props = {
   onLayout: (layout: CardLayout) => void
   /** The space between cards, as a Tailwind gap class. */
   gap: string
+  /**
+   * Starring (see lib/progressStars): the starred ids, a tap on a card's star
+   * while the page is arranged, and the card the starred ones are drawn inside.
+   * The page draws them there itself; the stack leaves them out. Without the
+   * host showing, the starred cards lead the stack. Unset means no stars.
+   */
+  stars?: { starred: readonly string[]; onToggle: (id: string) => void; host: string }
 }
 
 /**
@@ -49,9 +58,10 @@ type Props = {
  * itself, and because a card that still took taps while being arranged would
  * log something on the way.
  */
-export function EditableStack({ cards, layout, onLayout, gap }: Props) {
+export function EditableStack({ cards, layout, onLayout, gap, stars }: Props) {
   const [edit, setEdit] = useState<{ focus: string | null } | null>(null)
   const shown = arrangeCards(cards, layout)
+  const drawn = stars ? pinStarred(shown, stars.starred, stars.host).rest : shown
   const hidden = hiddenCards(cards, layout)
   const byId = new Map(cards.map((c) => [c.id, c]))
   const root = useRef<HTMLDivElement>(null)
@@ -88,7 +98,7 @@ export function EditableStack({ cards, layout, onLayout, gap }: Props) {
     // Not while the page is being arranged, which is a list one card wide.
     <div ref={root} className={`flex flex-col ${gap} ${edit ? '' : 'deck'}`} {...hold}>
       {!edit &&
-        shown.map((id) => (
+        drawn.map((id) => (
           <div key={id} data-card={id} className={`flex flex-col ${gap}`}>
             {byId.get(id)!.node}
           </div>
@@ -145,6 +155,13 @@ export function EditableStack({ cards, layout, onLayout, gap }: Props) {
                     </button>
                   ) : (
                     <span className="min-w-0 flex-1 truncate font-semibold">{card.label}</span>
+                  )}
+                  {stars && id !== stars.host && (
+                    <StarButton
+                      starred={stars.starred.includes(id)}
+                      label={card.label}
+                      onToggle={() => stars.onToggle(id)}
+                    />
                   )}
                   {shown.length > 1 && (
                     <button

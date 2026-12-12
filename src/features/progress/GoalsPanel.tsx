@@ -31,10 +31,12 @@ import {
 import { exerciseName } from '../../config/plan'
 import { setsByDate, type DaySets } from '../../lib/goalSets'
 import { repsForE1RM } from '../../lib/epley'
-import { orderGoalUnits, type GoalUnit } from '../../lib/goalOrder'
+import { isPinnedBand, orderGoalUnits, type GoalUnit } from '../../lib/goalOrder'
 import { isLiftLadder, LIFT_LADDERS } from '../../lib/liftLadder'
 import { goalsFor, TARGET_WEIGHT_GOAL_ID } from '../../lib/profileGoals'
-import { hasPillar, readsBodyFat, weighsIn } from '../../lib/profile'
+import { hasPillar, ownerFlavour, readsBodyFat, weighsIn } from '../../lib/profile'
+import { BODY_WEIGHT_STAR, goalStarKey, starredOf, withStarToggled } from '../../lib/progressStars'
+import { StarButton } from '../../components/StarButton'
 import type { SixPackStatus } from '../../services/storage'
 import {
   adoptModel,
@@ -1161,8 +1163,17 @@ function SixPackRow({
 export function GoalsPanel({
   underBodyWeight,
   onStartLift,
+  pinned,
+  editing = false,
 }: {
   underBodyWeight?: ReactNode
+  /**
+   * The page's starred cards, drawn under the reached goals and the starred
+   * goal blocks, ahead of every goal still open (see lib/progressStars).
+   */
+  pinned?: ReactNode
+  /** Draw the card's editor instead: its blocks by name, each with its star. */
+  editing?: boolean
   /**
    * Start a workout of one movement, for the lift goal that was tapped (see
    * lib/soloSession). `minSets` is the sets a goal counted across sets reads.
@@ -1250,6 +1261,8 @@ export function GoalsPanel({
   // runs after the bend, since the span the ceiling buys depends on the taper it
   // just adopted, and only ever pushes a date later.
   useEffect(() => {
+    // The editor is a second copy of the panel; the one on the page does this.
+    if (editing) return
     const next: LockedProjections = { ...stored }
     let changed = false
     for (const g of goals) {
@@ -1546,19 +1559,36 @@ export function GoalsPanel({
   // The shared-chart blocks, by the goals that read off them. A goal in one of
   // these doesn't draw its own row where the panel would otherwise put it — the
   // block carries it, and the block moves as a unit.
-  const blockOf = (g: GoalSpec): { key: string; goals: GoalSpec[]; node: React.ReactNode } | null => {
+  const bodyWeightLabel = scale ? 'body weight' : 'body fat'
+  const blockOf = (
+    g: GoalSpec,
+  ): { key: string; label: string; goals: GoalSpec[]; node: React.ReactNode } | null => {
     if (isWeightGoal(g)) {
       return {
         key: 'bodyweight',
+        label: bodyWeightLabel,
         goals: weightGoals,
         node: <Fragment key="bodyweight">{bodyWeightBlock}</Fragment>,
       }
     }
     const lift = liftLadders.find((l) => l.rungs.some((r) => r.id === g.id))
-    if (lift) return { key: `lift:${lift.lift}`, goals: lift.rungs, node: lift.node }
+    if (lift) return { key: `lift:${lift.lift}`, label: LIFT_LADDERS[lift.lift].title, goals: lift.rungs, node: lift.node }
     const ladder = ladders.find((l) => l.rungs.some((r) => r.id === g.id))
-    return ladder ? { key: `flex:${ladder.ladder}`, goals: ladder.rungs, node: ladder.node } : null
+    return ladder
+      ? {
+          key: `flex:${ladder.ladder}`,
+          label: ladderTitle(ladder.ladder).replace(/ \(.*\)$/, ''),
+          goals: ladder.rungs,
+          node: ladder.node,
+        }
+      : null
   }
+
+  // What is starred, pinned under the reached band (see lib/progressStars).
+  const starred = useMemo(
+    () => starredOf(settings.progressStarred, ownerFlavour(settings.profile)),
+    [settings.progressStarred, settings.profile],
+  )
 
   // Each thing the panel draws as its own block, in the default (buildGoals)
   // order.
@@ -1571,15 +1601,21 @@ export function GoalsPanel({
   // still open, which is exactly where a finished goal shouldn't be. The block
   // keeps the chart and the rungs still being chased; the cleared ones go up top.
   const units = useMemo(() => {
-    const out: (GoalUnit & { node: React.ReactNode; id?: string })[] = []
+    // `star` and `label`: what the block is starred by and called in the
+    // editor. A reached goal is already at the top and carries neither.
+    const out: (GoalUnit & { node: React.ReactNode; id?: string; star?: string; label?: string })[] = []
     const drawn = new Set<string>()
+    const pin = (key: string, done = false) => ({ star: key, starred: !done && starred.includes(key) })
     for (const g of goals) {
       if (g.id === GOAL_IDS.sixPack) {
         // Answered by eye rather than projected, so it has no date to sort by —
         // it sits at the bottom of the panel until it's called done, and at the
         // back of the reached band after that.
+        const done = (settings.sixPackStatus ?? 'none') === 'have'
         out.push({
-          done: (settings.sixPackStatus ?? 'none') === 'have',
+          ...pin(goalStarKey(g.id), done),
+          label: g.title,
+          done,
           doneDate: null,
           eta: null,
           projEta: null,
@@ -1609,6 +1645,8 @@ export function GoalsPanel({
         drawn.add(block.key)
         const open = block.goals.filter((b) => !isReached(b))
         out.push({
+          ...pin(goalStarKey(block.key)),
+          label: block.label,
           done: false,
           doneDate: null,
           eta: soonest(open.map(committedEta)),
@@ -1634,6 +1672,8 @@ export function GoalsPanel({
         })
       } else if (!block) {
         out.push({
+          ...pin(goalStarKey(g.id)),
+          label: g.title,
           done: false,
           doneDate: null,
           eta: committedEta(g),
@@ -1657,6 +1697,8 @@ export function GoalsPanel({
       const latest = tilt.at(-1)
       const status = settings.pelvicTiltStatus ?? 'none'
       out.push({
+        ...pin(goalStarKey(POSTURE_GOAL_ID), status === 'have'),
+        label: 'neutral pelvis',
         done: status === 'have',
         doneDate: null,
         eta: null,
@@ -1687,6 +1729,8 @@ export function GoalsPanel({
     }
     if (!drawn.has('bodyweight') && (scale || underBodyWeight)) {
       out.push({
+        ...pin(BODY_WEIGHT_STAR),
+        label: bodyWeightLabel,
         done: false,
         doneDate: null,
         eta: null,
@@ -1699,7 +1743,7 @@ export function GoalsPanel({
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goals, locked, projections, settings, ladders, liftLadders, underBodyWeight, scale, flexEntries])
+  }, [goals, locked, projections, settings, ladders, liftLadders, underBodyWeight, scale, flexEntries, starred])
 
   // Reached goals stay in view unless they've been folded away or taken off one
   // at a time, both from a hold on one of them (see ReachedGoal).
@@ -1708,9 +1752,34 @@ export function GoalsPanel({
   const reachedShown = units.filter((u) => u.done && !removed.includes(u.id ?? '')).length
   const removedCount = units.filter((u) => u.done && removed.includes(u.id ?? '')).length
 
-  const ordered = orderGoalUnits(
+  // The editor: every block that can be starred, by name, in the panel's
+  // default order so a row doesn't move under the finger that starred it.
+  if (editing) {
+    const starrable = units.filter((u) => u.star && u.label && !u.done)
+    return (
+      <div className="flex flex-col">
+        {starrable.map((u) => (
+          <div key={u.star} className="flex min-h-[48px] items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-sm">{u.label}</span>
+            <StarButton
+              starred={!!u.starred}
+              label={u.label!}
+              onToggle={() =>
+                updateSettings({ ...settings, progressStarred: withStarToggled(starred, u.star!) })
+              }
+            />
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  const orderedUnits = orderGoalUnits(
     units.filter((u) => !u.done || (!collapsed && !removed.includes(u.id ?? ''))),
-  ).map((u) =>
+  )
+  // The starred cards go under the reached and starred goals, ahead of the rest.
+  const pinAt = orderedUnits.findIndex((u) => !isPinnedBand(u))
+  const ordered = orderedUnits.map((u) =>
     u.done ? (
       <ReachedGoal
         key={u.id}
@@ -1723,6 +1792,7 @@ export function GoalsPanel({
       u.node
     ),
   )
+  if (pinned) ordered.splice(pinAt === -1 ? ordered.length : pinAt, 0, <Fragment key="pinned">{pinned}</Fragment>)
 
   const quiet = 'flex min-h-[48px] items-center gap-2 rounded-2xl bg-surface px-4 text-left text-sm active:opacity-70'
 

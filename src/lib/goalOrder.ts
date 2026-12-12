@@ -25,6 +25,11 @@ export type GoalUnit = {
    * could be crossed off today.
    */
   ready?: boolean
+  /**
+   * Starred by the person (see lib/progressStars) — the band directly under the
+   * reached ones, ahead of everything still open, whatever its standing.
+   */
+  starred?: boolean
   /** The family it clusters with inside a dated band. */
   family: string
   /** Sits at the back of whatever band it's in (the six-pack). */
@@ -33,14 +38,20 @@ export type GoalUnit = {
 
 /**
  * Which band a unit is in. This is the first-order rank, and it's about
- * standing, not dates: reached first, then the ones waiting on an attempt, then
- * committed, then the ones being asked to commit, then everything else, with the
- * six-pack last.
+ * standing, not dates: reached first, then the starred ones, then the ones
+ * waiting on an attempt, then committed, then the ones being asked to commit,
+ * then everything else, with the six-pack last.
  */
 function band(u: GoalUnit): number {
   if (u.done) return 0
-  if (u.ready) return 1
-  return u.eta ? 2 : u.lockable ? 3 : u.last ? 5 : 4
+  if (u.starred) return 1
+  if (u.ready) return 2
+  return u.eta ? 3 : u.lockable ? 4 : u.last ? 6 : 5
+}
+
+/** Whether a unit sits in the reached or starred bands — what a pinned card goes under. */
+export function isPinnedBand(u: GoalUnit): boolean {
+  return band(u) <= 1
 }
 
 /**
