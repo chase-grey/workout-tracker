@@ -44,8 +44,14 @@ import { MuscleAvatar } from './MuscleAvatar'
 import { CardioChart } from './CardioChart'
 import { CardioPlanCard } from './CardioPlanCard'
 import { TimeSpent } from './TimeSpent'
-import { bodyFatSeries } from '../../lib/bodyComp'
+import {
+  BODY_FAT_AVG_DAYS,
+  bodyFatSeries,
+  bodyFatSeriesEndingInAverage,
+  recentBodyFatAverage,
+} from '../../lib/bodyComp'
 import { massTrend } from '../../lib/massSplit'
+import { unbroken } from '../../lib/unbroken'
 import { phasePace } from '../../lib/phasePace'
 import { wholeBody } from '../../lib/wholeBody'
 import { ReviewOverlay } from '../../components/ReviewOverlay'
@@ -206,6 +212,14 @@ const BODY_METRICS: { label: string; value: BodyMetric }[] = [
   { label: 'whole body', value: 'body' },
 ]
 
+/** What the far right of the body fat chart reads: the latest reading, or the recent average. */
+type BodyFatEnd = 'latest' | 'avg'
+
+const BODY_FAT_ENDS: { label: string; value: BodyFatEnd }[] = [
+  { label: 'latest', value: 'latest' },
+  { label: `${BODY_FAT_AVG_DAYS}-day avg`, value: 'avg' },
+]
+
 export function ProgressTab({
   onStartLift,
 }: {
@@ -225,6 +239,7 @@ export function ProgressTab({
   const [picked, setPicked] = useState(BENCH_COMBO)
   const [metric, setMetric] = useState<Metric>('1rm')
   const [bodyMetric, setBodyMetric] = useState<BodyMetric>('mass')
+  const [bfEnd, setBfEnd] = useState<BodyFatEnd>('latest')
   const [recap, setRecap] = useState<Review | null>(null)
 
   // The recap buttons are a treat, not clutter: show "Month in review" only on
@@ -260,6 +275,13 @@ export function ProgressTab({
   const heightIn = settings.heightIn ?? 0
   const bodyFatPoints = useMemo(() => bodyFatSeries(measurements), [measurements])
   const latestBf = bodyFatPoints.at(-1)?.value ?? null
+  // The body fat chart's far right, as the toggle above it asks: the latest
+  // reading as logged, or the mean of the last week of readings.
+  const bfChartPoints = useMemo(
+    () => (bfEnd === 'avg' ? bodyFatSeriesEndingInAverage(bodyFatPoints) : bodyFatPoints),
+    [bfEnd, bodyFatPoints],
+  )
+  const avgBf = useMemo(() => recentBodyFatAverage(bodyFatPoints), [bodyFatPoints])
   // The weight put on since body fat was first read, split into muscle and fat
   // by trends through the weigh-ins and the readings since — see massTrend.
   // Null until there are two weeks and three of each to fit a line through.
@@ -363,6 +385,14 @@ export function ProgressTab({
     // Nothing to read body fat with, so nothing to chart (see lib/profile): the
     // pace is all the scale can say, and it says it here.
     if (!bodyFatOn) return pace ? <BulkGradePanel trend={null} pace={pace} /> : null
+    // The header's number follows the toggle while the body fat chart is the
+    // one on screen, and names the window when it is the average.
+    const headerFor = (chartShown: boolean) => {
+      if (latestBf == null) return 'body fat'
+      if (chartShown && bfEnd === 'avg' && avgBf != null) return `body fat · ${avgBf}% · ${unbroken(`${BODY_FAT_AVG_DAYS}-day avg`)}`
+      return `body fat · ${latestBf}%`
+    }
+    const bfEndPills = <Pills options={BODY_FAT_ENDS} value={bfEnd} onChange={setBfEnd} />
     // Without the owner's bulk charts the block is the pace and the body fat
     // chart, the chart only once a reading exists.
     if (!owner) {
@@ -372,8 +402,9 @@ export function ProgressTab({
           <BulkGradePanel trend={null} pace={pace} />
           {bodyFatPoints.length > 0 && (
             <>
-              <h4 className="px-1 font-semibold">body fat · {latestBf}%</h4>
-              <MetricChart data={bodyFatPoints} unit="%" label="body fat" calories={weeklyCalories} />
+              <h4 className="px-1 font-semibold">{headerFor(true)}</h4>
+              {bfEndPills}
+              <MetricChart data={bfChartPoints} unit="%" label="body fat" calories={weeklyCalories} />
             </>
           )}
         </div>
@@ -381,7 +412,7 @@ export function ProgressTab({
     }
     return (
       <div className="flex flex-col gap-3">
-        <h4 className="px-1 font-semibold">body fat{latestBf != null ? ` · ${latestBf}%` : ''}</h4>
+        <h4 className="px-1 font-semibold">{headerFor(bodyMetric === 'bf')}</h4>
         <Pills options={BODY_METRICS} value={bodyMetric} onChange={setBodyMetric} />
         {bodyMetric === 'mass' ? (
           <>
@@ -403,17 +434,35 @@ export function ProgressTab({
             }
           />
         ) : (
-          <MetricChart
-            data={bodyFatPoints}
-            unit="%"
-            label="body fat"
-            calories={weeklyCalories}
-            goalLines={bodyFatGoalLines}
-          />
+          <>
+            {bodyFatPoints.length > 0 && bfEndPills}
+            <MetricChart
+              data={bfChartPoints}
+              unit="%"
+              label="body fat"
+              calories={weeklyCalories}
+              goalLines={bodyFatGoalLines}
+            />
+          </>
         )}
       </div>
     )
-  }, [bodyFatOn, owner, bodyMetric, latestBf, massSeries, pace, body, heightIn, bodyFatPoints, weeklyCalories, bodyFatGoalLines])
+  }, [
+    bodyFatOn,
+    owner,
+    bodyMetric,
+    latestBf,
+    avgBf,
+    bfEnd,
+    massSeries,
+    pace,
+    body,
+    heightIn,
+    bodyFatPoints,
+    bfChartPoints,
+    weeklyCalories,
+    bodyFatGoalLines,
+  ])
 
   // Every card this person could have on Progress, in the order it ships in
   // (see components/EditableStack). The optional ones live on Today and come
