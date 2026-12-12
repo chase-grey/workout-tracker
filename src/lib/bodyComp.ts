@@ -70,6 +70,34 @@ export function bodyFatSeries(entries: MeasurementEntry[]): Point[] {
   return out
 }
 
+/** How many days back the body fat chart's "average" end reads. */
+export const BODY_FAT_AVG_DAYS = 7
+
+const dayNumber = (date: string): number => Math.round(Date.parse(`${date}T00:00:00Z`) / 86_400_000)
+
+/**
+ * The mean of the readings in the `days` days ending on the latest reading
+ * (that day included), rounded to a tenth. Null with no readings. Anchored to
+ * the latest reading, not today, so a gap in logging still has an average.
+ */
+export function recentBodyFatAverage(points: Point[], days: number = BODY_FAT_AVG_DAYS): number | null {
+  const last = points.at(-1)
+  if (!last) return null
+  const end = dayNumber(last.date)
+  const recent = points.filter((p) => end - dayNumber(p.date) < days)
+  return round1(recent.reduce((s, p) => s + p.value, 0) / recent.length)
+}
+
+/**
+ * The body fat series with its far-right point read as the recent average
+ * instead of the latest reading. Every earlier point is left as logged.
+ */
+export function bodyFatSeriesEndingInAverage(points: Point[], days: number = BODY_FAT_AVG_DAYS): Point[] {
+  const avg = recentBodyFatAverage(points, days)
+  if (avg == null) return points
+  return [...points.slice(0, -1), { date: points[points.length - 1].date, value: avg }]
+}
+
 /** The most recent measurement by date, or null if there are none. */
 export function latestMeasurement(entries: MeasurementEntry[]): MeasurementEntry | null {
   const sorted = dedupeMeasurementsByDate(entries)

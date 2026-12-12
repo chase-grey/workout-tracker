@@ -8,8 +8,42 @@ import {
   visibilityObservations,
   personalSixPackTarget,
   SIX_PACK_BF,
+  BODY_FAT_AVG_DAYS,
+  recentBodyFatAverage,
+  bodyFatSeriesEndingInAverage,
   type MeasurementEntry,
 } from './bodyComp'
+
+describe('recent body fat average', () => {
+  const points = [
+    { date: '2026-11-20', value: 20 }, // outside the 7 days ending 12-10
+    { date: '2026-12-04', value: 16 }, // exactly 6 days back: in
+    { date: '2026-12-07', value: 15 },
+    { date: '2026-12-10', value: 14.5 },
+  ]
+
+  it('reads the last 7 days, the latest reading\'s day included', () => {
+    expect(BODY_FAT_AVG_DAYS).toBe(7)
+    expect(recentBodyFatAverage(points)).toBe(15.2) // (16 + 15 + 14.5) / 3
+  })
+
+  it('drops a reading exactly 7 days before the latest', () => {
+    expect(recentBodyFatAverage([{ date: '2026-12-03', value: 30 }, { date: '2026-12-10', value: 10 }])).toBe(10)
+  })
+
+  it('is null with no readings and the reading itself with one', () => {
+    expect(recentBodyFatAverage([])).toBeNull()
+    expect(recentBodyFatAverage([{ date: '2026-12-10', value: 13.3 }])).toBe(13.3)
+  })
+
+  it('changes only the far-right point of the series', () => {
+    const out = bodyFatSeriesEndingInAverage(points)
+    expect(out.slice(0, -1)).toEqual(points.slice(0, -1))
+    expect(out.at(-1)).toEqual({ date: '2026-12-10', value: 15.2 })
+    expect(points.at(-1)!.value).toBe(14.5) // the logged series is untouched
+    expect(bodyFatSeriesEndingInAverage([])).toEqual([])
+  })
+})
 
 describe('dedupeMeasurementsByDate', () => {
   it('keeps the last entry per date and sorts ascending', () => {
