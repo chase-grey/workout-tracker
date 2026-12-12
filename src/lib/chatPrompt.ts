@@ -206,6 +206,19 @@ export function reportToggleLabel(owner: boolean): string {
   return owner ? 'report issues' : 'send feedback'
 }
 
+/**
+ * How the coach answers once a report is filed or sent (issue #79). It used to
+ * restate the request in bullets, list what was left open, suggest things and
+ * comment on the data, a screenful for what is a receipt. Shared by the prompt
+ * and the tool's own description so the two never say different things.
+ */
+export function filedReplyRule(owner: boolean): string {
+  const receipt = owner
+    ? 'the issue number (as #N, linked when you have its url)'
+    : 'that it was sent'
+  return `After ${reportToolName(owner)} succeeds, the whole reply is a short confirmation: ${receipt} and at most one line on what it asks for. Do not restate the request in bullets, list open questions or assumptions, suggest anything, or comment on their data; anything left open or assumed belongs in the report's body, not the reply. If the same message also asked something else, answer that on its own, just as briefly.`
+}
+
 /** Join a list as "a, b and c". */
 function andList(items: string[]): string {
   if (items.length < 2) return items[0] ?? ''
@@ -246,6 +259,7 @@ function renderTools(skills: CoachSkills, owner: boolean, profile: Profile | nul
     `You have tools that act on the app itself, and you are authorized to use them whenever the user asks — never claim you lack permission or the ability. Use ${andList(uses)}.`,
     ``,
   ]
+  if (skills.issues) lines.push(filedReplyRule(owner), ``)
   // The owner's only: the quarterly is his list, and only his reports reach the fixer that writes to it.
   if (skills.issues && owner) lines.push(quarterlyRule, ``)
 
