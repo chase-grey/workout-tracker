@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { orderGoalUnits, type GoalUnit } from './goalOrder'
+import { isPinnedBand, orderGoalUnits, type GoalUnit } from './goalOrder'
 
 type Named = GoalUnit & { name: string }
 
@@ -61,6 +61,33 @@ describe('the reached band', () => {
 
   it('breaks a same-day tie on the order the goals came in', () => {
     expect(order([reached('a', '2025-05-05'), reached('b', '2025-05-05')])).toEqual(['a', 'b'])
+  })
+})
+
+describe('the starred band (issue #82)', () => {
+  it('sits just under the reached goals, ahead of every open goal whatever its standing', () => {
+    expect(
+      order([
+        unit('ready', { ready: true }),
+        unit('committed', { eta: '2026-03-01' }),
+        unit('bodyweight', { starred: true }),
+        reached('win', '2026-02-20'),
+        unit('undated'),
+      ]),
+    ).toEqual(['win', 'bodyweight', 'ready', 'committed', 'undated'])
+  })
+
+  it('keeps a reached goal in the reached band even when starred', () => {
+    expect(order([unit('open', { starred: true }), unit('won', { done: true, doneDate: '2026-01-01', starred: true })])).toEqual([
+      'won',
+      'open',
+    ])
+  })
+
+  it('marks the reached and starred bands as where pinned cards go under', () => {
+    expect(isPinnedBand(unit('a', { starred: true }))).toBe(true)
+    expect(isPinnedBand(reached('b', '2026-01-01'))).toBe(true)
+    expect(isPinnedBand(unit('c', { ready: true }))).toBe(false)
   })
 })
 

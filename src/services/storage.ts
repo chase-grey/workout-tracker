@@ -314,6 +314,12 @@ export type Settings = {
    */
   todayLayout?: CardLayout
   progressLayout?: CardLayout
+  /**
+   * What is starred on Progress, pinned just under the reached goals: card ids
+   * and `goal:`-prefixed goal blocks (see lib/progressStars). Unset is the
+   * default, body weight for the owner.
+   */
+  progressStarred?: string[]
   /** The order the week's goals are listed in on the this-week card. Unset is the shipped order. */
   weekGoalOrder?: MetricKey[]
   /** The calorie buttons' amounts, signed (see lib/quickAdds). Unset is +100, +500, −100. */

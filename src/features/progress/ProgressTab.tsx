@@ -56,6 +56,8 @@ import { phasePace } from '../../lib/phasePace'
 import { wholeBody } from '../../lib/wholeBody'
 import { ReviewOverlay } from '../../components/ReviewOverlay'
 import { EditableStack, type StackCard } from '../../components/EditableStack'
+import { arrangeCards } from '../../lib/cardLayout'
+import { pinStarred, starredOf, withStarToggled } from '../../lib/progressStars'
 import { WeightCard } from '../today/WeightCard'
 import { DailyHabits } from '../today/DailyHabits'
 import { weighsIn } from '../../lib/profile'
@@ -72,6 +74,9 @@ import {
 } from '../../lib/review'
 
 const BENCH_COMBO = '__bench__'
+
+/** The card the starred cards are pinned inside, under its reached goals. */
+const GOALS_CARD = 'goals'
 
 const METRICS: { label: string; value: Metric }[] = [
   { label: 'est. 1rm', value: '1rm' },
@@ -467,8 +472,7 @@ export function ProgressTab({
   // Every card this person could have on Progress, in the order it ships in
   // (see components/EditableStack). The optional ones live on Today and come
   // here only when added.
-  const cards: StackCard[] = [
-    { id: 'goals', label: 'goals', node: <GoalsPanel underBodyWeight={bodySection} onStartLift={onStartLift} /> },
+  const others: StackCard[] = [
     ...(strengthOn
       ? [
           { id: 'muscles', label: 'strength', node: <MuscleAvatar /> },
@@ -521,6 +525,32 @@ export function ProgressTab({
       : []),
   ]
 
+  // Starred cards are drawn inside the goals card, under its reached goals and
+  // starred goal blocks (see lib/progressStars); the stack leaves them out.
+  const starred = starredOf(settings.progressStarred, owner)
+  const pinnedIds = pinStarred(
+    arrangeCards([{ id: GOALS_CARD }, ...others], settings.progressLayout),
+    starred,
+    GOALS_CARD,
+  ).pinned
+  const pinned =
+    pinnedIds.length > 0
+      ? pinnedIds.map((id) => (
+          <div key={id} data-card={id} className="flex flex-col gap-4">
+            {others.find((c) => c.id === id)!.node}
+          </div>
+        ))
+      : undefined
+  const cards: StackCard[] = [
+    {
+      id: GOALS_CARD,
+      label: 'goals',
+      node: <GoalsPanel underBodyWeight={bodySection} onStartLift={onStartLift} pinned={pinned} />,
+      editor: <GoalsPanel underBodyWeight={bodySection} editing />,
+    },
+    ...others,
+  ]
+
   return (
     <div className="is-deck flex flex-col gap-4 pb-4">
       <h2 className="text-xl font-bold">progress</h2>
@@ -551,6 +581,11 @@ export function ProgressTab({
         layout={settings.progressLayout}
         onLayout={(next) => updateSettings({ ...settings, progressLayout: next })}
         gap="gap-4"
+        stars={{
+          starred,
+          host: GOALS_CARD,
+          onToggle: (id) => updateSettings({ ...settings, progressStarred: withStarToggled(starred, id) }),
+        }}
       />
 
       {recap && <ReviewOverlay review={recap} onClose={() => setRecap(null)} />}
