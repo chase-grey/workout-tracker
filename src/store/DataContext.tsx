@@ -8,6 +8,9 @@ import { mergeSettings, sameSyncedSettings, syncablePart } from '../lib/settings
 import { needsOwnerCheck, repairedOwnerProfile, settingsForSignIn } from '../lib/accountProfile'
 import { api } from '../services/api'
 import { reportSaveFailures } from '../services/saveErrors'
+import {
+  GIVE_UP_AFTER_UNANSWERED, retryDelayMs, summarizeFailures, unansweredRun, type SaveFailure,
+} from '../lib/saveFailure'
 import { reconcileBodyWeights } from '../lib/bodyWeightSync'
 import { reconcileWorkouts } from '../lib/workoutSync'
 import { CORE_SESSION_NOTE, sessionToRows, trainingDates } from '../lib/session'
@@ -235,6 +238,10 @@ type DataContextValue = {
   lastSync: string | null
   pendingWrites: number
   saveError: string | null
+  /** Whether the outbox's standing failure was the network or the backend refusing (lib/saveFailure). */
+  saveErrorKind: SaveFailure['kind'] | null
+  /** When the outbox tries a network failure again by itself, as epoch ms. */
+  nextRetryAt: number | null
   streaks: StreakState
   streakHistory: WeekResult[]
   weekProgress: WeekProgress
@@ -330,7 +337,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   )
   const [queue, setQueue] = useState<QueuedWrite[]>(() => storage.loadQueue())
   const [sync, setSync] = useState<SyncState>('idle')
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveFailure, setSaveFailure] = useState<SaveFailure | null>(null)
+  const [nextRetryAt, setNextRetryAt] = useState<number | null>(null)
   const [localSaveError, setLocalSaveError] = useState<string | null>(null)
   const [lastSync, setLastSync] = useState<string | null>(() => storage.loadLastSync())
 
@@ -397,12 +405,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // Push the outbox in order, dropping each write only once the backend has
-  // taken it. A write that fails stays queued and the rest still go.
+  // taken it. A write that fails stays queued and the rest still go, unless the
+  // backend has stopped answering altogether.
   const runFlush = useCallback(async () => {
     if (!api.isConfigured()) return
-    let failure: string | null = null
     const failures: { write: QueuedWrite; message: string }[] = []
+    // Writes in a row that got no answer stop the push and leave the rest for
+    // the retry (lib/saveFailure, issue #80).
+    let unanswered = 0
     for (const w of storage.loadQueue()) {
+      if (unanswered >= GIVE_UP_AFTER_UNANSWERED) break
       try {
         if (w.type === 'session') await api.postSession(w.rows)
         else if (w.type === 'notes') await api.postNotes(w.edit)
@@ -418,13 +430,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
         else if (w.type === 'cardioDelete') await api.deleteCardio(w.id)
         else throw new Error('This saved entry needs a newer app version. Update the app and retry.')
         setQueue(storage.updateQueue((q) => dequeued(q, w.id)))
+        unanswered = unansweredRun(unanswered, null)
       } catch (error) {
-        failure = error instanceof Error ? error.message : 'Save failed'
+        const failure = error instanceof Error ? error.message : 'Save failed'
         failures.push({ write: w, message: failure })
+        unanswered = unansweredRun(unanswered, failure)
         continue
       }
     }
-    setSaveError(failure)
+    setSaveFailure(summarizeFailures(failures.map((f) => f.message)))
     void reportSaveFailures(failures, storage.loadQueue().length)
   }, [])
 
@@ -438,6 +452,30 @@ export function DataProvider({ children }: { children: ReactNode }) {
     flushChain.current = next
     return next
   }, [runFlush])
+
+  // A push that failed only for want of an answer tries again by itself, sooner
+  // at first and then less often, while the app is on screen (issue #80). Before
+  // this the outbox waited for the app to come back on screen or the phone to
+  // come back online, so a phone left open kept its writes and the error until
+  // someone tapped Retry. Off screen the timer does nothing: coming back on
+  // screen pushes anyway. Every failed push, whoever started it, counts a try;
+  // a push that empties the outbox, or is refused, starts the count over.
+  const failedTries = useRef(0)
+  useEffect(() => {
+    if (saveFailure?.kind !== 'network') {
+      failedTries.current = 0
+      setNextRetryAt(null)
+      return
+    }
+    const delay = retryDelayMs(failedTries.current)
+    failedTries.current += 1
+    setNextRetryAt(Date.now() + delay)
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState === 'visible') void flush()
+      else setNextRetryAt(null)
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [saveFailure, flush])
 
   /**
    * Push the outbox and report whether `w` landed. An id that's gone counts as
@@ -1322,7 +1360,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     sync,
     lastSync,
     pendingWrites: queue.length,
-    saveError: localSaveError ?? saveError,
+    saveError: localSaveError ?? saveFailure?.message ?? null,
+    saveErrorKind: localSaveError ? 'backend' : saveFailure?.kind ?? null,
+    nextRetryAt: localSaveError ? null : nextRetryAt,
     streaks,
     streakHistory,
     weekProgress,
