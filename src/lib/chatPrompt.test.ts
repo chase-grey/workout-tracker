@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildSystemPrompt } from './chatPrompt'
+import { buildSystemPrompt, filedReplyRule } from './chatPrompt'
 import { PLAN } from '../config/plan'
 import { starterPlan } from '../config/planTemplates'
 import { setActiveProfile } from './profileStore'
@@ -239,6 +239,22 @@ describe('buildSystemPrompt with a tool set switched off', () => {
     expect(build({ planEdits: true, issues: false })).not.toContain('quarterly')
   })
 
+  // Issue #79: a feature request came back as a screenful (the request restated
+  // in bullets, open questions, suggestions, remarks on the data) when all it
+  // needed was the number. The coach is told to keep it to a receipt.
+  it('keeps the reply to a filed report to a short confirmation', () => {
+    const on = build({ planEdits: false, issues: true })
+    const rule = filedReplyRule(true)
+    expect(on).toContain(rule)
+    expect(rule).toContain('After report_issue succeeds')
+    expect(rule).toContain('issue number')
+    expect(rule).toContain('at most one line')
+    for (const banned of ['restate the request in bullets', 'open questions', 'suggest anything', 'comment on their data']) {
+      expect(rule).toContain(banned)
+    }
+    expect(build({ planEdits: true, issues: false })).not.toContain(rule)
+  })
+
   it('drops report_issue and points at the button that brings it back', () => {
     const p = build({ planEdits: true, issues: false })
     expect(p).not.toContain('report_issue')
@@ -322,6 +338,10 @@ describe('buildSystemPrompt for someone other than the owner', () => {
     expect(p).not.toContain('GitHub')
     // The quarterly is the owner's list; nobody else's coach hears of it.
     expect(p).not.toContain('quarterly')
+    // Their receipt is as short as the owner's, with no number to promise.
+    expect(p).toContain(filedReplyRule(false))
+    expect(filedReplyRule(false)).toContain('After send_feedback succeeds')
+    expect(filedReplyRule(false)).not.toContain('issue number')
     const off = build({ skills: { planEdits: true, issues: false } })
     expect(off).not.toContain('send_feedback')
     expect(off).toContain('"send feedback" button')

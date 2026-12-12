@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { composerHeight } from '../../lib/composerGrow'
 import { holdUpdates } from '../../lib/version'
 import { useData } from '../../store/DataContext'
-import { buildSystemPrompt, reportToggleLabel, type CoachSkills } from '../../lib/chatPrompt'
+import { buildSystemPrompt, filedReplyRule, reportToggleLabel, type CoachSkills } from '../../lib/chatPrompt'
 import { loadCoachSwitches, saveCoachSwitches } from '../../lib/coachSwitches'
 import { keepChat, loadChats } from '../../lib/coachChats'
 import { resumePoint, threadLapsed, threadToResume, turnsToSend } from '../../lib/coachThread'
@@ -485,8 +485,8 @@ const REPORT_ISSUE_TOOL: Tool = {
       'Call when the user asks to report a problem, says something is broken, or ' +
       'wants a change filed — and also whenever they ask for an app change the other ' +
       'tools cannot make, such as a new or changed goal, a chart, a screen, or ' +
-      'different app behaviour. Not for questions about their training. Confirm the ' +
-      'created issue number/link back to the user.',
+      'different app behaviour. Not for questions about their training. ' +
+      filedReplyRule(true),
     parameters: {
       ...REPORT_PARAMETERS,
       properties: {
@@ -525,8 +525,9 @@ const SEND_FEEDBACK_TOOL: Tool = {
       'Call when the user asks to report a problem, says something is broken, or ' +
       'wants a change made — and also whenever they ask for an app change the other ' +
       'tools cannot make, such as a new or changed goal, a chart, a screen, or ' +
-      'different app behaviour. Not for questions about their training. Tell the ' +
-      'user it was sent; there is no issue number or link.',
+      'different app behaviour. Not for questions about their training. There is no ' +
+      'issue number or link. ' +
+      filedReplyRule(false),
     parameters: REPORT_PARAMETERS,
   },
 }
